@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "84667854958",
+    "project_id": "health-care-ai-8baf5",
+    "storage_bucket": "health-care-ai-8baf5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:84667854958:android:bb8f7d31cd989f0ea4767f",
+        "android_client_info": {
+          "package_name": "com.example.health_care_ai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDnV1IMCfRDSk6l7d9aeSA8tOihv9yveLg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
