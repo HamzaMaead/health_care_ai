@@ -7,7 +7,12 @@ class ProfileRepository {
 
   Future<void> createProfile(ProfileModel profile) async {
     try {
-      await profilesCollection.doc(profile.id).set(profile.toMap());
+      final data = profile.toMap();
+      // Ensure local paths are never persisted to Firestore
+      if (data['photoUrl'] != null && !data['photoUrl'].toString().startsWith('http')) {
+        data.remove('photoUrl');
+      }
+      await profilesCollection.doc(profile.id).set(data);
       AppLogger.info('Profile created successfully: ${profile.id}');
     } catch (e, stack) {
       AppLogger.error('Failed to create profile', e, stack);
@@ -42,7 +47,12 @@ class ProfileRepository {
 
   Future<void> updateProfile(ProfileModel profile) async {
     try {
-      await profilesCollection.doc(profile.id).update(profile.toMap());
+      final data = profile.toMap();
+      // Ensure local paths are never persisted to Firestore
+      if (data['photoUrl'] != null && !data['photoUrl'].toString().startsWith('http')) {
+        data.remove('photoUrl');
+      }
+      await profilesCollection.doc(profile.id).update(data);
       AppLogger.info('Profile updated successfully: ${profile.id}');
     } catch (e, stack) {
       AppLogger.error('Failed to update profile', e, stack);

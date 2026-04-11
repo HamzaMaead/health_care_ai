@@ -33,25 +33,16 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   }
 
   void _handleSearch(String query) {
-    if (query.trim().isEmpty) {
-      setState(() {
-        _isSearching = false;
-        _currentQuery = '';
-      });
-      return;
-    }
-
     setState(() {
       _currentQuery = query;
-      _isSearching = true;
+      _isSearching = query.trim().isNotEmpty;
     });
 
-    // Add to recent if not exists
-    if (!_recentSearches.contains(query)) {
+    if (query.trim().isNotEmpty && !_recentSearches.contains(query)) {
       setState(() {
         _recentSearches.insert(0, query);
-        if (_recentSearches.length > 5) {
-          _recentSearches.removeLast(); // Keep recent to max 5
+        if (_recentSearches.length > 10) {
+          _recentSearches.removeLast();
         }
       });
     }
@@ -118,7 +109,12 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                     ),
                     textInputAction: TextInputAction.search,
                     onSubmitted: _handleSearch,
-                    onChanged: (val) => setState(() {}),
+                    onChanged: (val) {
+                      setState(() {
+                        _currentQuery = val;
+                        _isSearching = val.trim().isNotEmpty;
+                      });
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),

@@ -8,6 +8,8 @@ import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/services/local_auth_storage.dart';
 import '../../../../core/utils/app_logger.dart';
 
+import '../../../../core/providers/audit_log_provider.dart';
+
 /// ── UI BINDING: LOGIN SCREEN ──────────────────────────────────────────────────
 /// This screen is fully bound to [AuthProvider.loginWithEmailAndPassword].
 /// On success it fetches the real role from Firestore and routes accordingly.
@@ -84,20 +86,35 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (success) {
         final user = authProvider.currentUser!;
-
+        
         // PERSISTENT STATE: Save real UID (not email) to SharedPreferences
         await LocalAuthStorage.saveLoginInfo(
           userId: user.id,
           userRole: user.role.name,
         );
 
-        AppLogger.info('Login persisted. UID=${user.id}, Role=${user.role.name}');
+        AppLogger.info('Login persisted. UID=${user.id}, Role=${user.role.name}, Complete=${user.isProfileComplete}');
 
-        // ROUTING LOGIC: Navigate based on role fetched from Firestore
-        if (user.isDoctor) {
-          context.go('/doctor_dashboard');
+        // Log login activity
+        if (mounted) {
+          context.read<AuditLogProvider>().logActivity(
+            action: 'security',
+            title: 'تسجيل دخول',
+            details: 'تم تسجيل الدخول بنجاح إلى التطبيق.',
+          );
+        }
+
+        // Ensure listeners are notified and the frame is processed before navigation
+        await Future.delayed(Duration.zero);
+        if (!mounted) return;
+
+        // ROUTING LOGIC: Check Firestore 'isProfileComplete' instead of Local Storage
+        if (!user.isProfileComplete && !user.isDoctor) {
+           context.go('/settings/account', extra: {'isFirstTime': true}); // "Complete Profile" screen
+        } else if (user.isDoctor) {
+           context.go('/doctor_dashboard');
         } else {
-          context.go('/');
+           context.go('/');
         }
       } else {
         // Role mismatch — user exists but selected wrong tab
@@ -111,6 +128,55 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         _showError('حدث خطأ غير متوقع. يرجى المحاولة لاحقاً.');
         AppLogger.error('Login unexpected error', e);
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _onGoogleLoginPressed() async {
+    setState(() => _isLoading = true);
+    final selectedRole = _isPatient ? 'patient' : 'doctor';
+
+    try {
+      final authProvider = context.read<AuthProvider>();
+      final success = await authProvider.signInWithGoogle(role: selectedRole);
+
+      if (!mounted) return;
+
+      if (success) {
+        final user = authProvider.currentUser!;
+        
+        await LocalAuthStorage.saveLoginInfo(
+          userId: user.id,
+          userRole: user.role.name,
+        );
+
+        if (mounted) {
+          context.read<AuditLogProvider>().logActivity(
+            action: 'security',
+            title: 'تسجيل دخول (قوقل)',
+            details: 'تم تسجيل الدخول بنجاح عبر حساب قوقل.',
+          );
+        }
+
+        await Future.delayed(Duration.zero);
+        if (!mounted) return;
+
+        if (!user.isProfileComplete && !user.isDoctor) {
+           context.go('/settings/account', extra: {'isFirstTime': true});
+        } else if (user.isDoctor) {
+           context.go('/doctor_dashboard');
+        } else {
+           context.go('/');
+        }
+      } else {
+        _showError('فشل تسجيل الدخول عبر قوقل أو تم إلغاؤه.');
+      }
+    } catch (e) {
+      if (mounted) {
+        _showError('حدث خطأ أثناء الاتصال بقوقل.');
+        AppLogger.error('Google Login unexpected error', e);
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -400,7 +466,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(12)),
                         side: BorderSide(color: Colors.grey.shade300),
                       ),
-                      onPressed: _isLoading ? null : () {},
+                      onPressed: _isLoading ? null : _onGoogleLoginPressed,
                       child: const Icon(Icons.g_mobiledata,
                           size: 32, color: AppTheme.azureBlue),
                     ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../pages/file_viewer_screen.dart';
 import '../pages/add_lab_result_screen.dart';
@@ -15,22 +16,10 @@ class LabResultsTabWidget extends StatelessWidget {
     final records = provider.getRecords('lab_results');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), // Exact height of BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'النتائج المخبرية المسجلة',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.science, color: AppTheme.azureBlue),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (records.isEmpty)
             const Center(child: Text('لا توجد نتائج مخبرية مسجلة'))
           else
@@ -47,18 +36,12 @@ class LabResultsTabWidget extends StatelessWidget {
                 referenceRange: record['referenceRange'] ?? '',
                 notes: record['notes'] ?? '',
                 fileUrl: record['url'] ?? '',
+                fileType: record['fileType'] ?? 'pdf',
               ),
             )),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AddLabResultScreen(),
-                ),
-              );
-            },
+            onPressed: () => context.push('/add_lab_result'),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
@@ -80,62 +63,50 @@ class LabResultsTabWidget extends StatelessWidget {
     required String referenceRange,
     required String notes,
     required String fileUrl,
+    required String fileType,
   }) {
+    final labName = context.read<HealthRecordProvider>().getRecords('lab_results').firstWhere((r) => r['id'] == id)['labName'] ?? '';
+    final doctor = context.read<HealthRecordProvider>().getRecords('lab_results').firstWhere((r) => r['id'] == id)['doctor'] ?? 'غير محدد';
+
     return HealthRecordCard(
       title: testName,
       subtitle: date,
       status: status,
       statusColor: statusColor,
-      icon: Icons.picture_as_pdf,
+      icon: Icons.science,
       iconColor: AppTheme.azureBlue,
       details: {
-        'تاريخ النتيجة': date,
-        if (resultValue.isNotEmpty) 'قيمة النتيجة': resultValue,
+        'تاريخ التحليل': date,
+        'قيمة النتيجة': resultValue.isNotEmpty ? resultValue : '-',
+        if (labName.isNotEmpty) 'المختبر': labName,
         if (referenceRange.isNotEmpty) 'المعدل الطبيعي': referenceRange,
+        'الطبيب المسؤول': doctor,
         if (notes.isNotEmpty) 'الملاحظات': notes,
       },
-      onViewFile: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => FileViewerScreen(
-              fileName: testName,
-              fileUrl: fileUrl,
-              fileType: 'pdf',
-            ),
-          ),
-        );
-      },
+      onViewFile: fileUrl.isNotEmpty
+          ? () {
+              context.push('/file_viewer', extra: {
+                'fileName': testName,
+                'fileUrl': fileUrl,
+                'fileType': fileType,
+              });
+            }
+          : null,
       onEdit: () {
-        showDialog(
-          context: context,
-          builder: (context) {
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.9,
-                  ),
-                  child: AddLabResultScreen(
-                    isEditing: true,
-                    initialData: {
-                      'id': id,
-                      'testName': testName,
-                      'date': date,
-                      'status': status,
-                      'resultValue': resultValue,
-                      'referenceRange': referenceRange,
-                      'notes': notes,
-                    },
-                  ),
-                ),
-              ),
-            );
+        context.push('/add_lab_result', extra: {
+          'isEditing': true,
+          'initialData': {
+            'id': id,
+            'testName': testName,
+            'date': date,
+            'resultValue': resultValue,
+            'labName': labName,
+            'referenceRange': referenceRange,
+            'notes': notes,
+            'fileUrl': fileUrl,
+            'fileType': fileType,
           },
-        );
+        });
       },
       onDelete: () {
         context.read<HealthRecordProvider>().deleteRecord('lab_results', id);

@@ -1,9 +1,31 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 
-class VerifyOtpScreen extends StatelessWidget {
+class VerifyOtpScreen extends StatefulWidget {
   const VerifyOtpScreen({super.key});
+
+  @override
+  State<VerifyOtpScreen> createState() => _VerifyOtpScreenState();
+}
+
+class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
+  bool _isLoading = false;
+  bool _isResending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-send verification email when entering this screen
+    _sendInitialVerification();
+  }
+
+  Future<void> _sendInitialVerification() async {
+    final authProvider = context.read<AuthProvider>();
+    await authProvider.sendEmailVerification();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,41 +47,71 @@ class VerifyOtpScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'لقد أرسلنا رمز التحقق إلى رقم هاتفك المسجل، يرجى إدخال الرمز أدناه لتفعيل حسابك.',
+              'لقد أرسلنا رابط التحقق إلى بريدك الإلكتروني المسجل. يرجى الضغط على الرابط في الرسالة ثم الضغط على زر "تأكيد" للمتابعة.',
               style: Theme.of(context).textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
-                color: Colors.white,
-              ),
-              child: TextFormField(
-                keyboardType: TextInputType.number,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, letterSpacing: 8, fontWeight: FontWeight.bold),
-                maxLength: 4,
-                decoration: const InputDecoration(
-                  counterText: '',
-                  hintText: '----',
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 16),
-                ),
-              ),
-            ),
+            const Icon(Icons.email_outlined, size: 40, color: Colors.grey),
             const SizedBox(height: 32),
             ElevatedButton(
-              onPressed: () {
-                context.push('/two_step_verification');
+              onPressed: _isLoading ? null : () async {
+                setState(() => _isLoading = true);
+                try {
+                  final authProvider = context.read<AuthProvider>();
+                  
+                  // Step 1: Check if email is verified in Firebase
+                  final isVerified = await authProvider.isEmailVerified();
+                  
+                  if (!isVerified) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('⚠️ لم يتم التحقق من البريد بعد. يرجى الضغط على الرابط في الرسالة المرسلة إليك.'),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+
+                  // Step 2: Finally Save the User document to Firestore
+                  await authProvider.completeRegistration();
+                  if (mounted) {
+                    context.go('/settings/account', extra: {'isFirstTime': true});
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('حدث خطأ أثناء إكمال التسجيل: $e')),
+                    );
+                  }
+                } finally {
+                  if (mounted) setState(() => _isLoading = false);
+                }
               },
-              child: const Text('تأكيد'),
+              child: _isLoading 
+                ? const CircularProgressIndicator(color: Colors.white)
+                : const Text('تأكيد التحقق والمتابعة'),
             ),
             const SizedBox(height: 16),
             TextButton(
-              onPressed: () {},
-              child: const Text('إعادة إرسال الرمز'),
+              onPressed: _isResending ? null : () async {
+                setState(() => _isResending = true);
+                final success = await context.read<AuthProvider>().sendEmailVerification();
+                if (mounted) {
+                  setState(() => _isResending = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(success ? '✅ تم إعادة إرسال رابط التحقق.' : '❌ فشل إرسال الرابط. حاول لاحقاً.'),
+                      backgroundColor: success ? Colors.green : Colors.red,
+                    ),
+                  );
+                }
+              },
+              child: _isResending 
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('إعادة إرسال رابط التحقق'),
             ),
           ],
         ),

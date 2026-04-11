@@ -1,10 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/medical_card.dart';
 import '../../../../core/services/sharing_service.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../models/shared_session_model.dart';
 import '../../../models/diagnosis_model.dart';
 import '../../../models/medication_model.dart';
@@ -21,20 +22,12 @@ import '../../../models/health_insight_model.dart';
 ///
 /// ┌─────────────────────────────────────────────────────────────────────┐
 /// │  ACCESS CONTROL — THREE LAYERS:                                     │
-/// │  1. isExpired  → timer reaches 0 → session auto-closed              │
+/// │  1. isExpired  → UTC timer reaches 0 → session auto-closed          │
 /// │  2. isRevoked  → fetch fails with 'SESSION_REVOKED' → blocked       │
 /// │  3. selectedModules → ONLY those data sections are visible          │
 /// └─────────────────────────────────────────────────────────────────────┘
-///
-/// Receives via GoRouter extras:
-///   • session: SharedSessionModel  — when coming from ActiveSharesScreen
-///                                   (doctor has a valid session already)
-///   • token: String               — when coming from QR scan (doctor scanned QR)
 class PatientRecordViewScreen extends StatefulWidget {
-  /// Directly passed when doctor opens via ActiveSharesScreen preview
   final SharedSessionModel? session;
-
-  /// Token to resolve via SharingService (QR scan flow)
   final String? token;
 
   const PatientRecordViewScreen({
@@ -53,8 +46,9 @@ class _PatientRecordViewScreenState
   bool _isLoading = true;
   String? _error;
 
-  // Resolved session (from direct pass or token lookup)
   SharedSessionModel? _session;
+  String? _patientName;
+  String? _patientPhotoUrl;
 
   // ── Permitted Data ────────────────────────────────────────────────────────────
   List<DiagnosisModel> _diagnoses = [];
@@ -67,7 +61,6 @@ class _PatientRecordViewScreenState
   List<VisitModel> _visits = [];
   List<BiometricReadingModel> _biometrics = [];
   List<HealthInsightModel> _insights = [];
-
   List<dynamic> _documents = [];
 
   // ── Session Timer ─────────────────────────────────────────────────────────────
@@ -90,10 +83,9 @@ class _PatientRecordViewScreenState
 
   Future<void> _loadData() async {
     try {
-      // Guard: screen opened without any session or token (e.g. direct navigation)
       if (widget.session == null && widget.token == null) {
         setState(() {
-          _error = 'لا توجد جلسة مشاركة. يرجى مسح رمز QR أو استخدام رابط صحيح.';
+          _error = 'لا توجد جلسة مشاركة. يرجى استخدام رابط صحيح.';
           _isLoading = false;
         });
         return;
@@ -103,7 +95,6 @@ class _PatientRecordViewScreenState
       SharedSessionModel? session = widget.session;
 
       if (session != null) {
-        // Guard: validate the already-passed session
         if (session.isInvalid) {
           setState(() {
             _error = session.isRevoked
@@ -113,15 +104,10 @@ class _PatientRecordViewScreenState
           });
           return;
         }
-
-        // Fetch data using the session token
-        payload = await SharingService()
-            .fetchAndValidateSharedData(session.token);
+        payload = await SharingService().fetchAndValidateSharedData(session.token);
         _session = session;
       } else if (widget.token != null) {
-        // QR scan flow: validate token and fetch
-        payload = await SharingService()
-            .fetchAndValidateSharedData(widget.token!);
+        payload = await SharingService().fetchAndValidateSharedData(widget.token!);
         _session = payload?['session'] as SharedSessionModel?;
       }
 
@@ -133,10 +119,7 @@ class _PatientRecordViewScreenState
         return;
       }
 
-      // ── Parse data only for permitted modules ─────────────────────────────
       _parsePayload(payload);
-
-      // ── Start countdown timer ─────────────────────────────────────────────
       _remainingSeconds = _session!.remainingTime.inSeconds;
       _startCountdown();
 
@@ -161,73 +144,37 @@ class _PatientRecordViewScreenState
   }
 
   void _parsePayload(Map<String, dynamic> payload) {
-    // Each module is parsed in its own try-catch to allow partial rendering
-    // instead of crashing the entire view if one model mapping fails.
+    List<T> safeMap<T>(dynamic data, T Function(String id, Map<String, dynamic> data) mapper, String label) {
+       if (data == null || data is! List) return [];
+       List<T> results = [];
+       for (var item in data) {
+         try {
+           final docId = item.id;
+           final docData = item.data() as Map<String, dynamic>;
+           results.add(mapper(docId, docData));
+         } catch (e) {
+           AppLogger.warning('Failed to map individual $label record: $e');
+         }
+       }
+       return results;
+    }
+
+    _diagnoses = safeMap(payload['diagnoses'], (id, data) => DiagnosisModel.fromMap(id, data), 'diagnosis');
+    _medications = safeMap(payload['medications'], (id, data) => MedicationModel.fromMap(id, data), 'medication');
+    _allergies = safeMap(payload['allergies'], (id, data) => AllergyModel.fromMap(id, data), 'allergy');
+    _vaccinations = safeMap(payload['vaccinations'], (id, data) => VaccinationModel.fromMap(id, data), 'vaccination');
+    _labResults = safeMap(payload['lab_results'], (id, data) => LabResultModel.fromMap(id, data), 'lab');
+    _imagingResults = safeMap(payload['imaging_results'], (id, data) => ImagingResultModel.fromMap(id, data), 'imaging');
+    _surgeries = safeMap(payload['surgeries'], (id, data) => SurgeryModel.fromMap(id, data), 'surgery');
+    _visits = safeMap(payload['visits'], (id, data) => VisitModel.fromMap(id, data), 'visit');
+    _biometrics = safeMap(payload['biometric_readings'], (id, data) => BiometricReadingModel.fromMap(id, data), 'biometric');
+    
+    try {
+      _insights = safeMap(payload['ai_insights'], (id, data) => HealthInsightModel.fromJson(id, data), 'insight');
+    } catch (e) { AppLogger.warning('Insight parsing failed: $e'); }
 
     try {
-      _diagnoses = (payload['diagnoses'] as List)
-          .map((doc) => DiagnosisModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse diagnoses'); }
-
-    try {
-      _medications = (payload['medications'] as List)
-          .map((doc) => MedicationModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse medications'); }
-
-    try {
-      _allergies = (payload['allergies'] as List)
-          .map((doc) => AllergyModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse allergies'); }
-
-    try {
-      _vaccinations = (payload['vaccinations'] as List)
-          .map((doc) => VaccinationModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse vaccinations'); }
-
-    try {
-      _labResults = (payload['lab_results'] as List)
-          .map((doc) => LabResultModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse lab_results'); }
-
-    try {
-      _imagingResults = (payload['imaging_results'] as List)
-          .map((doc) => ImagingResultModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse imaging_results'); }
-
-    try {
-      _surgeries = (payload['surgeries'] as List)
-          .map((doc) => SurgeryModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse surgeries'); }
-
-    try {
-      _visits = (payload['visits'] as List)
-          .map((doc) => VisitModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse visits'); }
-
-    try {
-      _biometrics = (payload['biometric_readings'] as List)
-          .map((doc) => BiometricReadingModel.fromMap(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse biometrics'); }
-
-    try {
-      _insights = (payload['ai_insights'] as List)
-          .map((doc) => HealthInsightModel.fromJson(doc.id, doc.data() as Map<String, dynamic>))
-          .toList();
-    } catch (e) { AppLogger.warning('Failed to parse ai_insights'); }
-
-    try {
-      // For documents, we store the raw maps for now as the UI section
-      // will handle the display logic
-      _documents = (payload['documents'] as List)
+      _documents = (payload['documents'] as List? ?? [])
           .map((doc) => doc.data() as Map<String, dynamic>)
           .toList();
     } catch (e) { AppLogger.warning('Failed to parse documents'); }
@@ -258,15 +205,11 @@ class _PatientRecordViewScreenState
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
-        title:
-            const Text('انتهت الجلسة', style: TextStyle(color: AppTheme.softCrimson)),
-        content: const Text(
-            'انتهت مدة صلاحية هذه الجلسة. لم يعد بإمكانك الوصول لبيانات المريض.'),
+        title: const Text('انتهت الجلسة', style: TextStyle(color: AppTheme.softCrimson)),
+        content: const Text('انتهت مدة صلاحية هذه الجلسة. لا يمكن الوصول للبيانات.'),
         actions: [
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.azureBlue,
-                foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.azureBlue, foregroundColor: Colors.white),
             onPressed: () {
               Navigator.pop(context);
               if (context.canPop()) context.pop();
@@ -294,15 +237,13 @@ class _PatientRecordViewScreenState
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: Colors.grey.shade100,
-        body: const Center(
+        body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CircularProgressIndicator(color: AppTheme.azureBlue),
-              SizedBox(height: 16),
-              Text('جاري التحقق من الصلاحيات...',
-                  style: TextStyle(color: Colors.grey)),
+              const CircularProgressIndicator(color: AppTheme.azureBlue),
+              const SizedBox(height: 16),
+              Text('جاري تحميل التقرير الطبي...', style: TextStyle(color: Colors.grey.shade600)),
             ],
           ),
         ),
@@ -311,34 +252,21 @@ class _PatientRecordViewScreenState
 
     if (_error != null) {
       return Scaffold(
-        backgroundColor: Colors.grey.shade100,
-        appBar: AppBar(
-          title: const Text('الوصول مرفوض'),
-          backgroundColor: AppTheme.softCrimson,
-          foregroundColor: Colors.white,
-        ),
+        appBar: AppBar(title: const Text('خطأ في الوصول'), backgroundColor: AppTheme.softCrimson, foregroundColor: Colors.white),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.lock, size: 72, color: AppTheme.softCrimson),
+                const Icon(Icons.lock_person_outlined, size: 80, color: AppTheme.softCrimson),
                 const SizedBox(height: 24),
-                Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16, height: 1.6),
-                ),
+                Text(_error!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.6)),
                 const SizedBox(height: 32),
                 ElevatedButton(
-                  onPressed: () {
-                    if (context.canPop()) context.pop();
-                  },
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.azureBlue,
-                      foregroundColor: Colors.white),
-                  child: const Text('عودة'),
+                  onPressed: () => context.pop(),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.azureBlue, foregroundColor: Colors.white),
+                  child: const Text('العودة'),
                 ),
               ],
             ),
@@ -356,367 +284,443 @@ class _PatientRecordViewScreenState
         if (didPop) return;
         _showEndConfirmation(context);
       },
-      child: Scaffold(
-        backgroundColor: Colors.grey.shade100,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          backgroundColor: AppTheme.azureBlue,
-          foregroundColor: Colors.white,
-          title: Row(
-            children: [
-              const Icon(Icons.lock_clock, size: 20),
-              const SizedBox(width: 8),
-              Text('مدة الجلسة: $_formattedCountdown',
-                  style: const TextStyle(fontSize: 15)),
-            ],
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Center(
-                child: Text(
-                  'للقراءة فقط',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.white.withValues(alpha: 0.8)),
-                ),
-              ),
-            ),
-          ],
-        ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── Session Info ────────────────────────────────────────────
-              _buildSessionSummary(session),
-              const SizedBox(height: 20),
-
-              // ── Permitted Modules Banner ─────────────────────────────────
-              _buildPermittedModulesBanner(modules),
-              const SizedBox(height: 24),
-
-              // ── Dynamic Data Sections ────────────────────────────────────
-              // ONLY renders sections from selectedModules that have data
-
-              if (modules.contains('diagnoses') && _diagnoses.isNotEmpty) ...[
-                _sectionTitle('التشخيصات السابقة',
-                    Icons.medical_information, Colors.blue),
-                ..._diagnoses.map((d) => _dataCard(
-                    d.diagnosis,
-                    '${d.date.year}/${d.date.month}/${d.date.day}${d.notes.isNotEmpty ? " · ${d.notes}" : ""}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('medications') &&
-                  _medications.isNotEmpty) ...[
-                _sectionTitle(
-                    'الأدوية الحالية', Icons.medication, Colors.orange),
-                ..._medications.map((m) => _dataCard(
-                    m.name,
-                    'الجرعة: ${m.dosage} | ${m.frequency}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('allergies') && _allergies.isNotEmpty) ...[
-                _sectionTitle('الحساسية', Icons.warning_amber, Colors.red),
-                ..._allergies.map((a) =>
-                    _dataCard(a.allergen, 'الشدة: ${a.severity}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('vaccinations') &&
-                  _vaccinations.isNotEmpty) ...[
-                _sectionTitle('التطعيمات', Icons.vaccines, Colors.green),
-                ..._vaccinations.map((v) =>
-                    _dataCard(v.name, '${v.date.year}/${v.date.month}/${v.date.day}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('lab_results') &&
-                  _labResults.isNotEmpty) ...[
-                _sectionTitle(
-                    'نتائج المختبر', Icons.science, Colors.purple),
-                ..._labResults.map((l) =>
-                    _dataCard(l.type, 'النتيجة: ${l.result}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('imaging_results') &&
-                  _imagingResults.isNotEmpty) ...[
-                _sectionTitle('نتائج التصوير', Icons.image, Colors.indigo),
-                ..._imagingResults.map((i) =>
-                    _dataCard(i.type, 'النتيجة: ${i.result}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('surgeries') &&
-                  _surgeries.isNotEmpty) ...[
-                _sectionTitle('العمليات والإجراءات', Icons.healing,
-                    Colors.amber),
-                ..._surgeries.map((s) =>
-                    _dataCard(s.procedure, 'الجراح: ${s.surgeon} · ${s.hospital}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('visits') && _visits.isNotEmpty) ...[
-                _sectionTitle(
-                    'الزيارات الطبية', Icons.event, Colors.teal),
-                ..._visits.map((v) => _dataCard(
-                    'زيارة طبية',
-                    'الطبيب: ${v.doctorName} | ${v.date.year}/${v.date.month}/${v.date.day}')),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('measurements') &&
-                  _biometrics.isNotEmpty) ...[
-                _sectionTitle('القياسات الحيوية', Icons.monitor_heart,
-                    Colors.pink),
-                ..._biometrics.map((b) =>
-                    _dataCard(b.type, b.value)),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('ai_insights') &&
-                  _insights.isNotEmpty) ...[
-                _sectionTitle('تحليلات الذكاء الاصطناعي',
-                    Icons.auto_awesome, AppTheme.azureBlue),
-                ..._insights.map((i) =>
-                    _dataCard(i.summary, i.recommendation)),
-                const SizedBox(height: 16),
-              ],
-
-              if (modules.contains('documents') && _documents.isNotEmpty) ...[
-                _sectionTitle('المرفقات الطبية', Icons.folder, Colors.brown),
-                ..._documents.map((doc) => _dataCard(
-                    doc['fileName'] ?? 'ملف طبي',
-                    'النوع: ${doc['fileType'] ?? 'غير معروف'}')),
-                const SizedBox(height: 16),
-              ],
-
-              // ── No data message ──────────────────────────────────────────
-              if (_diagnoses.isEmpty &&
-                  _medications.isEmpty &&
-                  _allergies.isEmpty &&
-                  _vaccinations.isEmpty &&
-                  _labResults.isEmpty &&
-                  _imagingResults.isEmpty &&
-                  _surgeries.isEmpty &&
-                  _visits.isEmpty &&
-                  _biometrics.isEmpty &&
-                  _insights.isEmpty)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Icon(Icons.folder_open,
-                            size: 64, color: Colors.grey.shade300),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'لا توجد بيانات متاحة للأقسام المشاركة',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey),
+      child: DefaultTabController(
+        length: 4,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          body: NestedScrollView(
+            headerSliverBuilder: (context, innerBoxIsScrolled) {
+              return [
+                SliverAppBar(
+                  expandedHeight: 260,
+                  pinned: true,
+                  elevation: innerBoxIsScrolled ? 2 : 0,
+                  automaticallyImplyLeading: false,
+                  backgroundColor: AppTheme.azureBlue,
+                  flexibleSpace: FlexibleSpaceBar(
+                    background: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                          colors: [Color(0xFF1976D2), Color(0xFF0D47A1)],
                         ),
-                      ],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 80, 20, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 35,
+                                  backgroundColor: Colors.white24,
+                                  backgroundImage: SafeImage.avatarImage(_patientPhotoUrl),
+                                  child: _patientPhotoUrl == null || SafeImage.avatarImage(_patientPhotoUrl) == null
+                                      ? const Icon(Icons.person, size: 40, color: Colors.white)
+                                      : null,
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(_patientName ?? 'ملف مريض',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.bold)),
+                                      _statusBadge(
+                                          session.shareType == ShareType.consultation
+                                              ? 'استشارة سريعة'
+                                              : 'ملف طبي كامل',
+                                          Colors.white24),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                _statusBadge('$_formattedCountdown متبقي', Colors.white24),
+                                _statusBadge('للقراءة فقط', Colors.orange),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                _headerInfo(Icons.verified_user, 'موثق من المريض'),
+                                const SizedBox(width: 20),
+                                _headerInfo(Icons.history, session.shareType == ShareType.consultation ? 'استشارة' : 'ملف كامل'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
+                  bottom: TabBar(
+                    indicatorColor: Colors.white,
+                    indicatorWeight: 3,
+                    labelColor: Colors.white,
+                    unselectedLabelColor: Colors.white60,
+                    tabs: [
+                      const Tab(text: 'ملخص'),
+                      const Tab(text: 'خطة العلاج'),
+                      const Tab(text: 'مخبريات'),
+                      const Tab(text: 'تحليل AI'),
+                    ],
+                  ),
                 ),
-
-              const SizedBox(height: 32),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.softCrimson,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () => _showEndConfirmation(context),
-                child: const Text('إنهاء الجلسة',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16)),
+              ];
+            },
+            body: TabBarView(
+              children: [
+                _buildSummaryTab(modules),
+                _buildTreatmentTab(modules),
+                _buildLabsTab(modules),
+                _buildAIInsightsTab(modules),
+              ],
+            ),
+          ),
+          bottomNavigationBar: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10)]),
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.softCrimson,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              const SizedBox(height: 20),
-            ],
+              onPressed: () => _showEndConfirmation(context),
+              child: const Text('إنهاء المراجعة الطبية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
           ),
         ),
       ),
     );
   }
 
-  // ── Session Summary Card ──────────────────────────────────────────────────────
+  Widget _statusBadge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
+      child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+    );
+  }
 
-  Widget _buildSessionSummary(SharedSessionModel session) {
-    return MedicalCard(
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: Colors.grey.shade200,
-            child: const Icon(Icons.person, size: 36, color: Colors.grey),
+  Widget _headerInfo(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: Colors.white70),
+        const SizedBox(width: 6),
+        Text(text, style: const TextStyle(color: Colors.white, fontSize: 12)),
+      ],
+    );
+  }
+
+  // ── Tab Contents ─────────────────────────────────────────────────────────────
+
+  Widget _buildSummaryTab(List<String> modules) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (modules.contains('diagnoses') && _diagnoses.isNotEmpty) ...[
+          _tabHeader('التشخيصات السارية', Colors.blue),
+          ..._diagnoses.map((d) => _medicalCard(
+            title: d.diagnosis,
+            subtitle: 'تاريخ: ${_formatDateShort(d.date)}',
+            tags: [_tag(d.severity, _getSeverityColor(d.severity))],
+            details: d.notes,
+          )),
+        ],
+        if (modules.contains('allergies') && _allergies.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('الحساسية والتحذيرات', Colors.red),
+          ..._allergies.map((a) => _medicalCard(
+            title: a.allergen,
+            subtitle: a.type,
+            tags: [_tag(a.severity, Colors.red)],
+            details: 'الأعراض: ${a.symptoms}',
+          )),
+        ],
+        if (modules.contains('visits') && _visits.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('تاريخ الزيارات الميدانية', Colors.teal),
+          ..._visits.map((v) => _medicalCard(
+            title: v.reasonForVisit.isEmpty ? 'زيارة عامة' : v.reasonForVisit,
+            subtitle: 'د. ${v.doctorName} · ${_formatDateShort(v.date)}',
+          )),
+        ],
+        if (modules.contains('documents') && _documents.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('المرفقات الطبية', Colors.brown),
+          ..._documents.map((doc) => _medicalCard(
+            title: doc['fileName'] ?? 'ملف طبي',
+            subtitle: 'النوع: ${doc['fileType'] ?? 'غير معروف'}',
+            content: _infoBit(Icons.attach_file, 'رقم المرجع', doc['id'] ?? '...'),
+          )),
+        ],
+        _buildEmptyCheck([_diagnoses, _allergies, _visits, _documents]),
+      ],
+    );
+  }
+
+  Widget _buildTreatmentTab(List<String> modules) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (modules.contains('medications') && _medications.isNotEmpty) ...[
+          _tabHeader('الأدوية الموصوفة حالياً', Colors.orange),
+          ..._medications.map((m) => _medicalCard(
+            title: m.name,
+            subtitle: 'د. ${m.doctor} · ${m.type}',
+            content: Row(
+              children: [
+                _infoBit(Icons.scale, 'الجرعة', m.dosage),
+                const SizedBox(width: 24),
+                _infoBit(Icons.repeat, 'التكرار', m.frequency),
+              ],
+            ),
+            details: m.notes,
+            tags: [_tag(m.status, m.status == 'نشط' ? Colors.green : Colors.grey)],
+          )),
+        ],
+        if (modules.contains('vaccinations') && _vaccinations.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('سجل التحصينات', Colors.green),
+          ..._vaccinations.map((v) => _medicalCard(
+            title: v.name,
+            subtitle: 'تاريخ الجرعة: ${_formatDateShort(v.date)}',
+            details: v.notes,
+          )),
+        ],
+        if (modules.contains('surgeries') && _surgeries.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('العمليات والإجراءات الجراحية', Colors.amber.shade800),
+          ..._surgeries.map((s) => _medicalCard(
+            title: s.procedure,
+            subtitle: '${s.hospital} · ${_formatDateShort(s.date)}',
+            content: _infoBit(Icons.person_outline, 'الجراح المسؤول', s.surgeon),
+            details: s.notes,
+          )),
+        ],
+        _buildEmptyCheck([_medications, _vaccinations, _surgeries]),
+      ],
+    );
+  }
+
+  Widget _buildLabsTab(List<String> modules) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (modules.contains('lab_results') && _labResults.isNotEmpty) ...[
+          _tabHeader('نتائج الفحوص المخبرية', Colors.purple),
+          ..._labResults.map((l) => _medicalCard(
+            title: l.type,
+            subtitle: '${l.labName} · ${_formatDateShort(l.date)}',
+            content: _infoBit(Icons.analytics, 'النتيجة', l.result, highlight: true),
+            details: l.notes,
+          )),
+        ],
+        if (modules.contains('imaging_results') && _imagingResults.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('تقارير الأشعة والتصوير', Colors.indigo),
+          ..._imagingResults.map((i) => _medicalCard(
+            title: i.type,
+            subtitle: 'طبيب الأشعة: ${i.radiologistName}',
+            content: _infoBit(Icons.description, 'التقرير الأساسي', i.result),
+          )),
+        ],
+        if (modules.contains('measurements') && _biometrics.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _tabHeader('آخر المؤشرات الحيوية', Colors.pink),
+          Wrap(
+            spacing: 12, runSpacing: 12,
+            children: _biometrics.map((b) => _biometricSmall(b)).toList(),
           ),
-          const SizedBox(width: 16),
-          Expanded(
+        ],
+        _buildEmptyCheck([_labResults, _imagingResults, _biometrics]),
+      ],
+    );
+  }
+
+  Widget _buildAIInsightsTab(List<String> modules) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (modules.contains('ai_insights') && _insights.isNotEmpty) ...[
+          _tabHeader('تحليل الذكاء الاصطناعي السريري', AppTheme.azureBlue),
+          ..._insights.map((i) => Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppTheme.azureBlue.withOpacity(0.05),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.azureBlue.withOpacity(0.1)),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('ملف مريض مشارك',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 2),
                 Row(
                   children: [
-                    const Icon(Icons.verified_user,
-                        color: AppTheme.emeraldGreen, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      'الموافقة سارية · ينتهي: ${_formatDate(session.expiresAt)}',
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.emeraldGreen),
-                    ),
+                    const Icon(Icons.auto_awesome, color: AppTheme.azureBlue, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(i.summary, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
                   ],
                 ),
+                const SizedBox(height: 12),
+                Text(i.recommendation, style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF455A64))),
               ],
             ),
-          ),
-          const Icon(Icons.verified_user,
-              color: AppTheme.emeraldGreen, size: 28),
+          )),
         ],
-      ),
+        _buildEmptyCheck([_insights]),
+      ],
     );
   }
 
-  Widget _buildPermittedModulesBanner(List<String> modules) {
-    return MedicalCard(
-      padding: const EdgeInsets.all(14),
-      color: AppTheme.azureBlue.withValues(alpha: 0.05),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.shield_outlined,
-                  color: AppTheme.azureBlue, size: 18),
-              SizedBox(width: 6),
-              Text('الأقسام الممنوح الوصول لها:',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: AppTheme.azureBlue)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 5,
-            runSpacing: 5,
-            children: modules.map((m) {
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.azureBlue.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                      color: AppTheme.azureBlue.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  shareModuleLabels[m] ?? m,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppTheme.azureBlue),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
+  // ── Helpers ──────────────────────────────────────────────────────────────────
 
-  Widget _sectionTitle(String title, IconData icon, Color color) {
+  Widget _tabHeader(String title, Color color) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 18, color: color),
-          ),
+          Container(width: 4, height: 20, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 10),
-          Text(
-            title,
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF1C2B39)),
-          ),
+          Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: color)),
         ],
       ),
     );
   }
 
-  Widget _dataCard(String title, String subtitle) {
+  Widget _medicalCard({required String title, required String subtitle, Widget? content, List<Widget>? tags, String? details}) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade100),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 8)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 14)),
-          if (subtitle.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            Text(subtitle,
-                style: const TextStyle(
-                    color: Colors.grey, fontSize: 12)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(subtitle, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                  ],
+                ),
+              ),
+              if (tags != null) Wrap(spacing: 4, children: tags),
+            ],
+          ),
+          if (content != null) ...[const SizedBox(height: 16), content],
+          if (details != null && details.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(details, style: TextStyle(color: Colors.grey.shade700, fontSize: 12, height: 1.5)),
           ],
         ],
       ),
     );
   }
+
+  Widget _infoBit(IconData icon, String label, String value, {bool highlight = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 12, color: Colors.grey.shade400),
+            const SizedBox(width: 4),
+            Text(label, style: TextStyle(color: Colors.grey.shade400, fontSize: 10)),
+          ],
+        ),
+        Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: highlight ? AppTheme.azureBlue : Colors.black87)),
+      ],
+    );
+  }
+
+  Widget _biometricSmall(BiometricReadingModel b) {
+    return Container(
+      width: 150,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(b.type, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          Text(b.value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.azureBlue)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tag(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
+      child: Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  Widget _buildEmptyCheck(List<List> data) {
+    if (data.every((l) => l.isEmpty)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 60),
+        child: Column(
+          children: [
+            Icon(Icons.folder_off_outlined, size: 50, color: Colors.grey.shade200),
+            const SizedBox(height: 12),
+            const Text('لا توجد سجلات متاحة في هذا القسم', style: TextStyle(color: Colors.grey)),
+          ],
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Color _getSeverityColor(String severity) {
+    if (severity.contains('عالية') || severity.contains('High')) return Colors.red;
+    if (severity.contains('متوسطة') || severity.contains('Medium')) return Colors.orange;
+    return Colors.blue;
+  }
+
+  String _formatDateShort(DateTime date) => '${date.year}/${date.month}/${date.day}';
 
   void _showEndConfirmation(BuildContext context) {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('إنهاء الجلسة'),
-        content: const Text(
-            'هل أنت متأكد من إنهاء جلسة عرض بيانات المريض؟\n'
-            'ستحتاج لمسح رمز جديد للوصول مجدداً.'),
+        title: const Text('إنهاء المراجعة؟'),
+        content: const Text('هل أنت متأكد من رغبتك في إغلاق هذه الجلسة؟ ستحتاج لإعادة مسح الرمز للدخول مرة أخرى.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء', style: TextStyle(color: Colors.grey)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.softCrimson,
-                foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.softCrimson, foregroundColor: Colors.white),
             onPressed: () {
               _countdownTimer?.cancel();
               Navigator.pop(context);
-              if (context.canPop()) context.pop();
+              context.pop();
             },
-            child: const Text('إنهاء الجلسة'),
+            child: const Text('إنهاء'),
           ),
         ],
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} '
-        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
 }

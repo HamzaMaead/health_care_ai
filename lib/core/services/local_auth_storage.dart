@@ -5,12 +5,17 @@ class LocalAuthStorage {
   static const String _keyUserId = 'user_id';
   static const String _keyUserRole = 'user_role';
 
-  // حفظ بيانات تسجيل الدخول لأول مرة
+  // حفظ بيانات تسجيل الدخول
   static Future<void> saveLoginInfo({required String userId, required String userRole}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyIsFirstLogin, false);
     await prefs.setString(_keyUserId, userId);
     await prefs.setString(_keyUserRole, userRole);
+  }
+
+  // تمييز انتهاء أول تسجيل دخول
+  static Future<void> setFirstLoginStatus(bool isFirst) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyIsFirstLogin, isFirst);
   }
 
   // التحقق إذا كان أول تسجيل دخول
@@ -33,7 +38,6 @@ class LocalAuthStorage {
   // حذف بيانات المستخدم (عند تسجيل الخروج)
   static Future<void> clearLoginInfo() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyIsFirstLogin);
     await prefs.remove(_keyUserId);
     await prefs.remove(_keyUserRole);
   }

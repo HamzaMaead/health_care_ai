@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 
 class TwoStepVerificationScreen extends StatefulWidget {
   const TwoStepVerificationScreen({super.key});
@@ -12,6 +14,7 @@ class TwoStepVerificationScreen extends StatefulWidget {
 class _TwoStepVerificationScreenState extends State<TwoStepVerificationScreen> {
   bool _isTfaEnabled = false;
   String? _selectedMethod = 'sms';
+  bool _isLoading = false;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +45,7 @@ class _TwoStepVerificationScreenState extends State<TwoStepVerificationScreen> {
               title: const Text('تفعيل التحقق بخطوتين', style: TextStyle(fontWeight: FontWeight.bold)),
               value: _isTfaEnabled,
               activeColor: AppTheme.azureBlue,
-              onChanged: (val) {
+              onChanged: _isLoading ? null : (val) {
                 setState(() {
                   _isTfaEnabled = val;
                 });
@@ -57,33 +60,42 @@ class _TwoStepVerificationScreenState extends State<TwoStepVerificationScreen> {
                 value: 'sms',
                 groupValue: _selectedMethod,
                 activeColor: AppTheme.azureBlue,
-                onChanged: (val) => setState(() => _selectedMethod = val),
+                onChanged: _isLoading ? null : (val) => setState(() => _selectedMethod = val),
               ),
               RadioListTile<String>(
                 title: const Text('تطبيق المصادقة (Authenticator App)'),
                 value: 'app',
                 groupValue: _selectedMethod,
                 activeColor: AppTheme.azureBlue,
-                onChanged: (val) => setState(() => _selectedMethod = val),
+                onChanged: _isLoading ? null : (val) => setState(() => _selectedMethod = val),
               ),
               RadioListTile<String>(
                 title: const Text('البريد الإلكتروني'),
                 value: 'email',
                 groupValue: _selectedMethod,
                 activeColor: AppTheme.azureBlue,
-                onChanged: (val) => setState(() => _selectedMethod = val),
+                onChanged: _isLoading ? null : (val) => setState(() => _selectedMethod = val),
               ),
             ],
             const SizedBox(height: 32),
             ElevatedButton(
-              onPressed: () {
+              onPressed: _isLoading ? null : () {
+                final authProvider = context.read<AuthProvider>();
+                final pendingUser = authProvider.pendingUser;
+                if (pendingUser != null) {
+                  // Update pending user state with 2FA status locally
+                  final updatedUser = pendingUser.copyWith(is2FAEnabled: _isTfaEnabled);
+                  authProvider.setPendingUser(updatedUser);
+                }
                 context.push('/create_pin');
               },
-              child: const Text('تفعيل ومتابعة'),
+              child: _isLoading 
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : const Text('تفعيل ومتابعة'),
             ),
             const SizedBox(height: 12),
             TextButton(
-              onPressed: () => context.push('/create_pin'),
+              onPressed: _isLoading ? null : () => context.push('/create_pin'),
               child: const Text('تخطي', style: TextStyle(color: AppTheme.subtitleColor)),
             ),
           ],

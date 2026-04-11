@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/visit_model.dart';
 import '../../../models/visit_repository.dart';
-
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/user_repository.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddVisitScreen extends StatefulWidget {
   final bool isEditing;
@@ -24,19 +26,25 @@ class AddVisitScreen extends StatefulWidget {
 class _AddVisitScreenState extends State<AddVisitScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _doctorNameController = TextEditingController();
   final _reasonForVisitController = TextEditingController();
   final _diagnosisController = TextEditingController();
   final _treatmentController = TextEditingController();
   final _notesController = TextEditingController();
 
+  String? _doctorName;
   DateTime? _visitDate;
+
+  List<String> _doctorNames = [];
+  bool _isDataLoading = true;
+
+  final _userRepo = UserRepository();
 
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _doctorNameController.text = widget.initialData!['doctorName'] ?? '';
+      _doctorName = widget.initialData!['doctorName'] ?? '';
       _reasonForVisitController.text = widget.initialData!['reasonForVisit'] ?? '';
       _diagnosisController.text = widget.initialData!['diagnosis'] ?? '';
       _treatmentController.text = widget.initialData!['treatment'] ?? '';
@@ -58,9 +66,23 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
     }
   }
 
+  Future<void> _loadReferenceData() async {
+    try {
+      final doctors = await _userRepo.getDoctors();
+      if (mounted) {
+        setState(() {
+          _doctorNames = doctors.map((u) => u.name).toList();
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for visits', e);
+      if (mounted) setState(() => _isDataLoading = false);
+    }
+  }
+
   @override
   void dispose() {
-    _doctorNameController.dispose();
     _reasonForVisitController.dispose();
     _diagnosisController.dispose();
     _treatmentController.dispose();
@@ -89,7 +111,9 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
         title: Text(widget.isEditing ? 'تعديل الزيارة الطبية' : 'إضافة زيارة طبية'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -122,25 +146,19 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
                   child: Text('الرجاء اختيار تاريخ الزيارة', style: TextStyle(color: Colors.red, fontSize: 12)),
                 ),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _doctorNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الطبيب',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم الطبيب',
+                value: _doctorName,
+                items: _doctorNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _doctorName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم الطبيب'),
               ),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _reasonForVisitController,
-                decoration: const InputDecoration(
-                  labelText: 'سبب الزيارة',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.help_outline),
-                ),
-                validator: (val) => InputValidators.validateRequired(val, 'سبب الزيارة'),
-              ),
+              _buildReasonField(),
               const SizedBox(height: 24),
               _buildSectionTitle('التشخيص والعلاج'),
               const SizedBox(height: 16),
@@ -187,36 +205,29 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
                         ? widget.initialData!['id'] 
                         : 'visit_${DateTime.now().millisecondsSinceEpoch}';
 
-                    String extras = '';
-                    if (_reasonForVisitController.text.isNotEmpty) extras += 'السبب: ${_reasonForVisitController.text}\n';
-                    if (_diagnosisController.text.isNotEmpty) extras += 'التشخيص: ${_diagnosisController.text}\n';
-                    if (_treatmentController.text.isNotEmpty) extras += 'العلاج: ${_treatmentController.text}\n';
-                    extras += _notesController.text;
-
                     final model = VisitModel(
                       id: modelId,
                       healthRecordId: 'hr_${currentProfile.id}',
                       date: _visitDate!,
-                      doctorName: _doctorNameController.text.trim(),
-                      notes: extras.trim(),
+                      doctorName: _doctorName?.trim() ?? '',
+                      reasonForVisit: _reasonForVisitController.text.trim(),
+                      diagnosis: _diagnosisController.text.trim(),
+                      treatment: _treatmentController.text.trim(),
+                      notes: _notesController.text.trim(),
                     );
 
                     if (widget.isEditing) {
                       await VisitRepository().update(model);
-                      hrProvider.updateRecord('visits', modelId, {
-                        'id': modelId,
-                        'title': 'زيارة: ${model.doctorName}',
-                        'subtitle': model.date.toString().substring(0, 10),
-                        'status': 'معدّلة',
-                      });
                     } else {
                       await hrProvider.addVisit(model);
                     }
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل الزيارة بنجاح' : 'تم حفظ الزيارة بنجاح')),
-                    );
-                    Navigator.pop(context);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل الزيارة بنجاح' : 'تم حفظ الزيارة بنجاح')),
+                      );
+                      Navigator.pop(context);
+                    }
                   } else if (_visitDate == null) {
                     setState(() {});
                   }
@@ -234,6 +245,18 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildReasonField() {
+     return TextFormField(
+       controller: _reasonForVisitController,
+       decoration: const InputDecoration(
+         labelText: 'سبب الزيارة',
+         border: OutlineInputBorder(),
+         prefixIcon: Icon(Icons.help_outline),
+       ),
+       validator: (val) => InputValidators.validateRequired(val, 'سبب الزيارة'),
+     );
   }
 
   Widget _buildSectionTitle(String title) {

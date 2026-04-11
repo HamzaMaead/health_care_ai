@@ -5,7 +5,11 @@ import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/vaccination_model.dart';
 import '../../../models/vaccination_repository.dart';
-
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../models/user_repository.dart';
+import '../../../models/user_model.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddVaccinationScreen extends StatefulWidget {
   final bool isEditing;
@@ -24,18 +28,30 @@ class AddVaccinationScreen extends StatefulWidget {
 class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _vaccineNameController = TextEditingController();
   final _lotNumberController = TextEditingController();
+  final _notesController = TextEditingController();
 
+  String? _vaccineName;
+  String? _doctorName;
   DateTime? _administeredDate;
   DateTime? _nextDoseDate;
+
+  List<String> _vaccineNames = [];
+  List<String> _doctorNames = [];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
+  final _userRepo = UserRepository();
 
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _vaccineNameController.text = widget.initialData!['title'] ?? '';
+      _vaccineName = widget.initialData!['title'] ?? widget.initialData!['name'] ?? '';
       _lotNumberController.text = widget.initialData!['lotNumber'] ?? '';
+      _notesController.text = widget.initialData!['notes'] ?? '';
+      _doctorName = widget.initialData!['doctor'] ?? widget.initialData!['doctorName'] ?? '';
       
       final dateStr = widget.initialData!['date']?.toString();
       if (dateStr != null) {
@@ -67,10 +83,30 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
     }
   }
 
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getVaccineNames(),
+        _userRepo.getDoctors(),
+      ]);
+      
+      if (mounted) {
+        setState(() {
+          _vaccineNames = results[0] as List<String>;
+          _doctorNames = (results[1] as List<UserModel>).map((u) => u.name).toList();
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for vaccinations', e);
+      if (mounted) setState(() => _isDataLoading = false);
+    }
+  }
+
   @override
   void dispose() {
-    _vaccineNameController.dispose();
     _lotNumberController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
@@ -99,7 +135,9 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
         title: Text(widget.isEditing ? 'تعديل تطعيم' : 'إضافة تطعيم جديد'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -108,14 +146,28 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
             children: [
               _buildSectionTitle('معلومات التطعيم'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _vaccineNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم التطعيم (مثال: لقاح الإنفلونزا السنوي)',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.vaccines),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم التطعيم (مثال: لقاح الإنفلونزا السنوي)',
+                value: _vaccineName,
+                items: _vaccineNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _vaccineName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم التطعيم'),
+              ),
+              const SizedBox(height: 16),
+              SearchableDropdown(
+                hintText: 'اسم الطبيب المسؤول/الممرض',
+                value: _doctorName,
+                items: _doctorNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _doctorName = val);
+                },
+                validator: (val) => InputValidators.validateRequired(val, 'اسم الفريق الطبي'),
               ),
               const SizedBox(height: 16),
               InkWell(
@@ -136,7 +188,7 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
                   ),
                 ),
               ),
-              if (_administeredDate == null) // Basic validation message space
+              if (_administeredDate == null)
                  const Padding(
                   padding: EdgeInsets.only(top: 8.0, right: 12.0),
                   child: Text('الرجاء اختيار تاريخ أخذ اللقاح', style: TextStyle(color: Colors.red, fontSize: 12)),
@@ -145,7 +197,7 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
               TextFormField(
                 controller: _lotNumberController,
                 decoration: const InputDecoration(
-                  labelText: 'رقم التشغيلة (Batch No)',
+                  labelText: 'رقم التشغيلة (Batch No) / ملاحظات',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.numbers),
                 ),
@@ -190,6 +242,16 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _notesController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظات إضافية (اختياري)',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+              ),
               const SizedBox(height: 32),
               ElevatedButton(
                 onPressed: () async {
@@ -203,30 +265,29 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
                          ? widget.initialData!['id']
                          : 'vac_${DateTime.now().millisecondsSinceEpoch}';
 
-                     final model = VaccinationModel(
-                       id: modelId,
-                       healthRecordId: 'hr_${currentProfile.id}', // Best effort resolution
-                       name: _vaccineNameController.text.trim(),
-                       date: _administeredDate!,
-                       notes: _lotNumberController.text.trim(),
-                     );
+                      final model = VaccinationModel(
+                        id: modelId,
+                        healthRecordId: 'hr_${currentProfile.id}',
+                        name: _vaccineName?.trim() ?? '',
+                        date: _administeredDate!,
+                        lotNumber: _lotNumberController.text.trim(),
+                        nextDate: _nextDoseDate,
+                        doctor: _doctorName?.trim() ?? 'غير محدد',
+                        notes: _notesController.text.trim(),
+                      );
 
                      if (widget.isEditing) {
                         await VaccinationRepository().update(model);
-                        hrProvider.updateRecord('vaccinations', modelId, {
-                          'id': modelId,
-                          'title': model.name,
-                          'subtitle': model.date.toString().substring(0, 10),
-                          'status': 'معدّل',
-                        });
                      } else {
                         await hrProvider.addVaccination(model);
                      }
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل التطعيم بنجاح' : 'تم حفظ التطعيم بنجاح')),
-                    );
-                    Navigator.pop(context);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل التطعيم بنجاح' : 'تم حفظ التطعيم بنجاح')),
+                      );
+                      Navigator.pop(context);
+                    }
                   } else if (_administeredDate == null) {
                      setState(() {});
                   }

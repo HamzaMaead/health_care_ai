@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/services/local_auth_storage.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/user_repository.dart';
 import '../../../models/profile_model.dart';
@@ -163,7 +165,7 @@ class _SignupScreenState extends State<SignupScreen> {
       uid = credential.user?.uid;
       if (uid == null) throw Exception('لم يتم إنشاء معرف المستخدم.');
 
-      // Step 3: Build the UserModel
+      // Step 3: Build the UserModel (Local draft, not saved to Firestore yet)
       final user = UserModel(
         id: uid,
         name: _nameController.text.trim(),
@@ -177,58 +179,35 @@ class _SignupScreenState extends State<SignupScreen> {
         healthRecordIds: [],
         emergencyContactIds: [],
         reminderIds: [],
+        isVerified: false,
+        isProfileComplete: false,
         createdAt: DateTime.now(),
       );
 
-      // Step 4: Persist UserModel to Firestore users/{uid}
-      await _userRepository.createUser(user);
-      AppLogger.info('User document created: $uid (role: ${user.role.name})');
-
-      // Step 5: PATIENT LAW — ONLY create PatientProfile for patients
-      if (_isPatient) {
-        final defaultProfile = ProfileModel(
-          id: 'prof_$uid',
-          userId: uid,
-          name: user.name,           // Pre-filled from registration name
-          relationship: 'شخصي',      // Primary / self profile
-          isMain: true,
-          gender: 'غير محدد',        // User fills this in the profile screen
-          birthDate: DateTime(1990, 1, 1),
-          height: 0.0,
-          weight: 0.0,
-          bloodType: 'O+',
-          hasDiabetes: false,
-          hasHypertension: false,
-          hasOtherConditions: false,
-        );
-        await _profileRepository.createProfile(defaultProfile);
-        AppLogger.info('Default PatientProfile created for: $uid');
+      // (Ironclad Rule Enforcement: No Firestore write here per user request)
+      AppLogger.info('User Auth created: $uid. Delaying Firestore save until verification.');
+      
+      // Store locally in AuthProvider for the duration of the flow
+      if (mounted) {
+        context.read<AuthProvider>().setPendingUser(user);
       }
-      // For doctors: NO profile is created (Ironclad Rule 1 + 2 enforced)
 
-      // Step 6: Persist session locally so splash screen can restore it
-      await LocalAuthStorage.saveLoginInfo(
-        userId: uid,                            // Real UID, not email
-        userRole: _isPatient ? 'patient' : 'doctor',
-      );
-
-      if (!mounted) return;
-
+      // Step 6: Mark as first login (for future login screen logic)
+      await LocalAuthStorage.setFirstLoginStatus(true);
+      
       // Step 7: Show success, then ROUTING LOGIC: role-based navigation
       _showSuccess(
-        _isPatient ? '✅ تم إنشاء حساب المريض بنجاح!' : '✅ تم إنشاء حساب الطبيب بنجاح!',
+        _isPatient 
+          ? '✅ تم إنشاء الحساب! يرجى إكمال التحقق للمتابعة.' 
+          : '✅ تم إنشاء حساب الطبيب! يرجى إكمال التحقق للمتابعة.',
       );
 
       await Future.delayed(const Duration(milliseconds: 800));
 
       if (!mounted) return;
 
-      // ROUTING LOGIC: doctor → DoctorDashboard, patient → PatientDashboard
-      if (_isPatient) {
-        context.go('/');
-      } else {
-        context.go('/doctor_dashboard');
-      }
+      // ROUTING LOGIC: Move to the next step
+      context.go('/2fa');
     } on FirebaseAuthException catch (e) {
       AppLogger.error('Firebase signup error: ${e.code}', e);
       // If Firebase Auth user was created but Firestore write failed,

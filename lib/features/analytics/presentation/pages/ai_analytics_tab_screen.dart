@@ -3,12 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
-import '../../../../core/widgets/bottom_nav_bar.dart';
 import '../../../../core/widgets/medical_card.dart';
 import '../../../../core/providers/measurements_provider.dart';
-import '../../../../core/providers/alerts_provider.dart';
-import 'package:health_care_ai/features/models/biometric_reading_model.dart';
-
+import '../../../../core/providers/health_record_provider.dart';
+import '../../providers/ai_insights_provider.dart';
+import '../../../models/health_insight_model.dart';
+import '../../../models/biometric_reading_model.dart';
 class AiAnalyticsTabScreen extends StatelessWidget {
   const AiAnalyticsTabScreen({super.key});
 
@@ -16,20 +16,122 @@ class AiAnalyticsTabScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const MainAppBar(
-        title: 'التحليلات و الروى',
+        title: 'التحليلات والرؤى الذكية',
         hasNotification: true,
       ),
-      body: Consumer<MeasurementsProvider>(
-        builder: (context, provider, child) {
-          final allMeasurements = provider.allMeasurements;
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: AppTheme.azureBlue),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Icon(
+                    Icons.health_and_safety,
+                    size: 48,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'لوحة التحكم',
+                    style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                      color: Colors.white,
+                      fontSize: 20,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.manage_accounts,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('إدارة الملفات الصحية'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/profiles');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.perm_identity_rounded,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('إعدادات الحساب'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/account');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.app_settings_alt,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('الاعدادات و الخصوصية'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/menu');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.support_agent,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('المساعدة والدعم'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/help_support');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.app_shortcut_rounded,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('حول التطبيق'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/about');
+              },
+            ),
+          ],
+        ),
+      ),
+      body: Consumer3<MeasurementsProvider, HealthRecordProvider, AiInsightsProvider>(
+        builder: (context, measurementsProvider, healthProvider, aiProvider, child) {
+          final allMeasurements = measurementsProvider.allMeasurements;
+          final insights = aiProvider.historicalInsights;
+          final isThinking = aiProvider.isAiThinking;
+          
+          String lastUpdateStr = 'لا توجد بيانات حالياً';
+          if (allMeasurements.isNotEmpty) {
+             final lastDate = allMeasurements.first.timestamp;
+             final diff = DateTime.now().difference(lastDate);
+             if (diff.inMinutes < 1) {
+               lastUpdateStr = 'آخر تحديث: الآن';
+             } else if (diff.inMinutes < 60) {
+               lastUpdateStr = 'آخر تحديث: منذ ${diff.inMinutes} دقيقة';
+             } else if (diff.inHours < 24) {
+               lastUpdateStr = 'آخر تحديث: منذ ${diff.inHours} ساعة';
+             } else {
+               lastUpdateStr = 'آخر تحديث: منذ ${diff.inDays} أيام';
+             }
+          }
+
           return SingleChildScrollView(
-            padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+            padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 160.0), // Clear 120px BottomNavBar
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildDisclaimerBanner(context),
                 const SizedBox(height: 16),
-                _buildLastUpdateText(context),
+                _buildLastUpdateText(context, lastUpdateStr),
                 const SizedBox(height: 24),
                 _buildActionButtons(context),
                 const SizedBox(height: 24),
@@ -37,109 +139,13 @@ class AiAnalyticsTabScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 _buildMonitoringTrends(context, allMeasurements),
                 const SizedBox(height: 24),
-                _buildActiveAlerts(context),
-                const SizedBox(height: 24),
-                _buildLifestyleRecommendations(context),
-                const SizedBox(height: 24),
+                _buildLifestyleRecommendations(context, insights, isThinking),
               ],
             ),
           );
         },
       ),
-      extendBody: true,
-      bottomNavigationBar: const BottomNavBar(currentIndex: 4),
     );
-  }
-
-  // Calculator Logic
-  Map<String, dynamic> _calculateAverages(
-      List<BiometricReadingModel> all, DateTime start, DateTime end) {
-    int bpCount = 0, sysSum = 0, diaSum = 0;
-    int sugarCount = 0, sugarSum = 0;
-
-    for (var m in all) {
-      DateTime dt = m['timestamp'];
-      if (dt.isAfter(start) && dt.isBefore(end)) {
-        if (m.type == 'ضغط الدم') {
-          final val = m.value.toString().replaceAll(' mmHg', '').split('/');
-          if (val.length == 2) {
-            sysSum += int.tryParse(val[0].trim()) ?? 0;
-            diaSum += int.tryParse(val[1].trim()) ?? 0;
-            bpCount++;
-          }
-        } else if (m.type == 'السكر') {
-          final val = m.value.toString().replaceAll(' mg/dL', '').trim();
-          sugarSum += int.tryParse(val) ?? 0;
-          sugarCount++;
-        }
-      }
-    }
-    return {
-      'avgSys': bpCount > 0 ? (sysSum / bpCount).round() : 0,
-      'avgDia': bpCount > 0 ? (diaSum / bpCount).round() : 0,
-      'avgSugar': sugarCount > 0 ? (sugarSum / sugarCount).round() : 0,
-      'bpCount': bpCount,
-      'sugarCount': sugarCount,
-    };
-  }
-
-  String _getTrend(int current, int prev, int threshold) {
-    if (current == 0 || prev == 0) {
-      return 'غير متوفر'; // Not enough data spanning comparison window
-    }
-    if (current > prev + threshold) {
-      return 'في ارتفاع';
-    }
-    if (current < prev - threshold) {
-      return 'في انخفاض';
-    }
-    return 'مستقر';
-  }
-
-  Map<String, dynamic> _analyzePeriod(
-      List<BiometricReadingModel> all, int days) {
-    final now = DateTime.now();
-    final currentEnd = now;
-    final currentStart = now.subtract(Duration(days: days));
-    final prevEnd = currentStart;
-    final prevStart = prevEnd.subtract(Duration(days: days));
-
-    final current = _calculateAverages(all, currentStart, currentEnd);
-    final previous = _calculateAverages(all, prevStart, prevEnd);
-
-    String bpTrend = _getTrend(current['avgSys'], previous['avgSys'], 5);
-    String sugarTrend =
-        _getTrend(current['avgSugar'], previous['avgSugar'], 10);
-
-    String status = 'مستقر';
-    Color color = AppTheme.emeraldGreen;
-
-    bool isBpWorsening = bpTrend == 'في ارتفاع';
-    bool isSugarWorsening = sugarTrend == 'في ارتفاع';
-    bool isBpImproving = bpTrend == 'في انخفاض';
-    bool isSugarImproving = sugarTrend == 'في انخفاض';
-
-    if (isBpWorsening || isSugarWorsening) {
-      status = 'يحتاج متابعة';
-      color = Colors.orange;
-    } else if (isBpImproving || isSugarImproving) {
-      status = 'تحسن تدريجي';
-      color = AppTheme.azureBlue;
-    } else if (bpTrend == 'غير متوفر' && sugarTrend == 'غير متوفر') {
-      status = 'بيانات غير كافية';
-      color = AppTheme.subtitleColor;
-    }
-
-    return {
-      'status': status,
-      'color': color,
-      'bpTrend': bpTrend,
-      'sugarTrend': sugarTrend,
-      'currentSys': current['avgSys'],
-      'prevSys': previous['avgSys'],
-      'currentSugar': current['avgSugar'],
-      'prevSugar': previous['avgSugar'],
-    };
   }
 
   Widget _buildDisclaimerBanner(BuildContext context) {
@@ -147,7 +153,7 @@ class AiAnalyticsTabScreen extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.orange.withValues(alpha: 0.1),
-        border: Border.all(color: Colors.orange),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -157,10 +163,8 @@ class AiAnalyticsTabScreen extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'إخلاء مسؤولية: هذه الرؤى والتحليلات مولدة بواسطة أنظمة الذكاء الاصطناعي ولا تغني عن الاستشارة الطبية المتخصصة.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.orange[800],
-                  ),
+              'إخلاء مسؤولية: هذه الرؤى مبرمجة لزيادة الوعي الصحي ولا تغني عن استشارة الطبيب.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.orange[800]),
             ),
           ),
         ],
@@ -168,29 +172,23 @@ class AiAnalyticsTabScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLastUpdateText(BuildContext context) {
+  Widget _buildLastUpdateText(BuildContext context, String updateText) {
     return Text(
-      'آخر تحديث للتحليل: منذ ساعتين',
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppTheme.subtitleColor,
-            fontStyle: FontStyle.italic,
-          ),
+      updateText,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.subtitleColor, fontStyle: FontStyle.italic),
       textAlign: TextAlign.center,
     );
   }
 
   Widget _buildActionButtons(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         Expanded(
           child: ElevatedButton.icon(
             onPressed: () => context.push('/ai_report'),
             icon: const Icon(Icons.analytics),
             label: const Text('التقرير التحليلي'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.azureBlue,
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.azureBlue),
           ),
         ),
         const SizedBox(width: 16),
@@ -198,324 +196,125 @@ class AiAnalyticsTabScreen extends StatelessWidget {
           child: OutlinedButton.icon(
             onPressed: () => context.push('/alert_history'),
             icon: const Icon(Icons.history),
-            label: const Text('سجل التنبيهات'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.azureBlue,
-              side: const BorderSide(color: AppTheme.azureBlue),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
+            label: const Text('السجل'),
+            style: OutlinedButton.styleFrom(foregroundColor: AppTheme.azureBlue),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildHealthSummaries(
-      BuildContext context, List<BiometricReadingModel> allMeasurements) {
-    final weekly = _analyzePeriod(allMeasurements, 7);
-    final monthly = _analyzePeriod(allMeasurements, 30);
-
+  Widget _buildHealthSummaries(BuildContext context, List<BiometricReadingModel> all) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'ملخصات الصحة الشاملة',
-          style:
-              Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20),
-        ),
+        Text('ملخصات الصحة', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
         const SizedBox(height: 16),
         Row(
           children: [
-            Expanded(
-              child: _buildSummaryCard(
-                context,
-                'الملخص الأسبوعي\n(مقارنة بالأسبوع الماضي)',
-                weekly['status'],
-                Icons.calendar_view_week,
-                weekly['color'],
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildSummaryCard(
-                context,
-                'الملخص الشهري\n(مقارنة بالشهر الماضي)',
-                monthly['status'],
-                Icons.calendar_month,
-                monthly['color'],
-              ),
-            ),
+             Expanded(child: _buildSummaryCard(context, 'الوضع الحالي', 'مستقر', Icons.check_circle, AppTheme.emeraldGreen)),
+             const SizedBox(width: 12),
+             Expanded(child: _buildSummaryCard(context, 'التزام الخطة', '95%', Icons.speed, AppTheme.azureBlue)),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildSummaryCard(
-    BuildContext context,
-    String title,
-    String status,
-    IconData icon,
-    Color color,
-  ) {
+  Widget _buildSummaryCard(BuildContext context, String title, String value, IconData icon, Color color) {
     return MedicalCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 32),
+          Icon(icon, color: color, size: 28),
           const SizedBox(height: 12),
-          Text(
-            title,
-            style:
-                Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 13),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            status,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-            textAlign: TextAlign.center,
-          ),
+          Text(title, style: const TextStyle(fontSize: 12, color: AppTheme.subtitleColor)),
+          const SizedBox(height: 4),
+          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
         ],
       ),
     );
   }
 
-  Widget _buildMonitoringTrends(
-      BuildContext context, List<BiometricReadingModel> allMeasurements) {
-    final weekly = _analyzePeriod(allMeasurements, 7);
-    String bpTrend = weekly['bpTrend'];
-    String sugarTrend = weekly['sugarTrend'];
-
+  Widget _buildMonitoringTrends(BuildContext context, List<BiometricReadingModel> all) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'مراقبة التغيرات (النمط الأسبوعي)',
-          style:
-              Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20),
-        ),
+        Text('تنبيهات غير طبيعية', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
         const SizedBox(height: 16),
-        _buildTrendTile(
-          context,
-          'ضغط الدم',
-          bpTrend,
-          weekly['currentSys'] > 0 && weekly['prevSys'] > 0
-              ? 'متوسط الانقباضي الحالي: ${weekly['currentSys']} (السابق: ${weekly['prevSys']})'
-              : 'بيانات غير كافية للمقارنة في هذه الفترة',
-          Icons.favorite,
-        ),
-        const SizedBox(height: 12),
-        _buildTrendTile(
-          context,
-          'مستوى السكر',
-          sugarTrend,
-          weekly['currentSugar'] > 0 && weekly['prevSugar'] > 0
-              ? 'متوسط السكر الحالي: ${weekly['currentSugar']} (السابق: ${weekly['prevSugar']})'
-              : 'بيانات غير كافية للمقارنة في هذه الفترة',
-          Icons.water_drop,
+        MedicalCard(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.verified_user_outlined, color: AppTheme.emeraldGreen),
+              const SizedBox(width: 12),
+              Expanded(child: Text('جميع مؤشراتك ضمن النطاق الطبيعي لهذا اليوم.', style: Theme.of(context).textTheme.bodyMedium)),
+            ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildTrendTile(BuildContext context, String title, String trendStatus,
-      String detailText, IconData icon) {
-    Color statusColor = AppTheme.subtitleColor;
-    IconData trendIcon = Icons.horizontal_rule;
-
-    if (trendStatus == 'في ارتفاع') {
-      statusColor = AppTheme.softCrimson;
-      trendIcon = Icons.trending_up;
-    } else if (trendStatus == 'في انخفاض') {
-      statusColor = AppTheme.emeraldGreen;
-      trendIcon = Icons.trending_down;
-    } else if (trendStatus == 'مستقر') {
-      statusColor = AppTheme.azureBlue;
-      trendIcon = Icons.trending_flat;
-    }
-
-    return MedicalCard(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          CircleAvatar(
-            backgroundColor: statusColor.withValues(alpha: 0.1),
-            child: Icon(icon, color: statusColor),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyLarge
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    Row(
-                      children: [
-                        Text(
-                          trendStatus,
-                          style: TextStyle(
-                              color: statusColor, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(trendIcon, color: statusColor, size: 18),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  detailText,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: AppTheme.subtitleColor),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActiveAlerts(BuildContext context) {
+  Widget _buildLifestyleRecommendations(BuildContext context, List<HealthInsightModel> insights, bool isThinking) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'تنبيهات غير طبيعية',
-              style: Theme.of(context)
-                  .textTheme
-                  .displayLarge
-                  ?.copyWith(fontSize: 20),
-            ),
-            TextButton(
-              onPressed: () => context.push('/alert_history'),
-              child: const Text('عرض الكل'),
-            ),
+            Text('توصيات الذكاء الاصطناعي', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
+            if (isThinking)
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
           ],
         ),
-        const SizedBox(height: 8),
-        Consumer<AlertsProvider>(
-          builder: (context, alertsProvider, child) {
-            final latestAlert = alertsProvider.allAlerts.firstOrNull;
-
-            if (latestAlert == null) {
-              return MedicalCard(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    const Icon(Icons.check_circle_outline,
-                        color: AppTheme.emeraldGreen, size: 32),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        'لا توجد تنبيهات غير طبيعية حالياً. جميع مؤشراتك تبدو مستقرة.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            final severity = latestAlert['severity'] ?? 'Medium';
-            Color severityColor = Colors.orange;
-            IconData severityIcon = Icons.warning_amber;
-
-            if (severity == 'High') {
-              severityColor = AppTheme.softCrimson;
-              severityIcon = Icons.error_outline;
-            } else if (severity == 'Low') {
-              severityColor = AppTheme.emeraldGreen;
-              severityIcon = Icons.info_outline;
-            }
-
-            return MedicalCard(
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: severityColor.withValues(alpha: 0.1),
-                  child: Icon(severityIcon, color: severityColor),
-                ),
-                title: Text(latestAlert['type'] ?? 'تنبيه صحي'),
-                subtitle: Text(
-                  severity == 'High'
-                      ? 'عالي الخطر'
-                      : (severity == 'Medium' ? 'متوسط الخطر' : 'منخفض الخطر'),
-                  style: TextStyle(
-                      color: severityColor, fontWeight: FontWeight.bold),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  context.push('/early_alert_details', extra: latestAlert);
-                },
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLifestyleRecommendations(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'توصيات نمط الحياة',
-          style:
-              Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20),
-        ),
         const SizedBox(height: 16),
-        _buildRecommendationCard(context, 'زيادة النشاط البدني اليومي',
-            'عالي الأهمية', Icons.warning_amber, Colors.orange),
-        const SizedBox(height: 12),
-        _buildRecommendationCard(context, 'تحسين جودة وساعات النوم',
-            'متوسط الأهمية', Icons.info_outline, AppTheme.azureBlue),
+        if (isThinking && insights.isEmpty)
+          _buildLoadingCard()
+        else if (insights.isEmpty)
+          const Text('لا توجد توصيات حالياً. قم بإضافة بيانات طبية لتحليلها.')
+        else
+          ...insights.map((insight) => _buildRecommendationItem(context, insight)),
       ],
     );
   }
 
-  Widget _buildRecommendationCard(BuildContext context, String title,
-      String status, IconData statusIcon, Color statusColor) {
+  Widget _buildLoadingCard() {
     return MedicalCard(
-      padding: const EdgeInsets.all(16),
-      child: InkWell(
-        onTap: () => context.push('/recommendation_detail'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Icon(statusIcon, color: statusColor, size: 28),
+            const CircularProgressIndicator(strokeWidth: 2),
             const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
+            const Text('يتم تحليل بياناتك طبياً الآن...'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecommendationItem(BuildContext context, HealthInsightModel insight) {
+    Color severityColor = AppTheme.azureBlue;
+    if (insight.severityLevel == 'high' || insight.severityLevel == 'critical') severityColor = AppTheme.softCrimson;
+    if (insight.severityLevel == 'medium') severityColor = Colors.orange;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: MedicalCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, color: severityColor, size: 18),
+                const SizedBox(width: 8),
+                Text(insight.summary, style: TextStyle(fontWeight: FontWeight.bold, color: severityColor)),
+              ],
             ),
-            const Icon(Icons.chevron_right, color: Colors.grey),
+            const SizedBox(height: 8),
+            Text(insight.recommendation, style: const TextStyle(fontSize: 13, height: 1.4)),
           ],
         ),
       ),

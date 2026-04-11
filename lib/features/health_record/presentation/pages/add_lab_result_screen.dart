@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -5,8 +6,13 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/providers/health_record_provider.dart';
+import '../../../../core/services/file_storage_service.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../models/lab_result_model.dart';
-
+import '../../../models/lab_result_repository.dart';
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddLabResultScreen extends StatefulWidget {
   final bool isEditing;
@@ -25,20 +31,30 @@ class AddLabResultScreen extends StatefulWidget {
 class _AddLabResultScreenState extends State<AddLabResultScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _testNameController = TextEditingController();
   final _resultValueController = TextEditingController();
   final _referenceRangeController = TextEditingController();
   final _notesController = TextEditingController();
 
+  String? _testName;
+  String? _labName;
   DateTime? _resultDate;
   String? _selectedFileName;
+  File? _selectedFile;
+  bool _isSaving = false;
+
+  List<String> _testNames = [];
+  List<String> _labNames = [];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
 
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _testNameController.text = widget.initialData!['testName'] ?? '';
-      _resultValueController.text = widget.initialData!['resultValue'] ?? '';
+      _testName = widget.initialData!['testName'] ?? widget.initialData!['type'] ?? '';
+      _resultValueController.text = widget.initialData!['resultValue'] ?? widget.initialData!['result'] ?? '';
       _referenceRangeController.text = widget.initialData!['referenceRange'] ?? '';
       _notesController.text = widget.initialData!['notes'] ?? '';
 
@@ -58,9 +74,28 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
     }
   }
 
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getLabTestNames(),
+        _refRepo.getLabNames(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _testNames = results[0] as List<String>;
+          _labNames = results[1] as List<String>;
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for lab results', e);
+      if (mounted) setState(() => _isDataLoading = false);
+    }
+  }
+
   @override
   void dispose() {
-    _testNameController.dispose();
     _resultValueController.dispose();
     _referenceRangeController.dispose();
     _notesController.dispose();
@@ -88,7 +123,9 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
         title: Text(widget.isEditing ? 'تعديل النتيجة المخبرية' : 'إضافة نتيجة مخبرية'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -97,14 +134,27 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
             children: [
               _buildSectionTitle('المعلومات الأساسية'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _testNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم التحليل (مثال: CBC)',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.science),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم التحليل (مثال: CBC)',
+                value: _testName,
+                items: _testNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _testName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم التحليل'),
+              ),
+              const SizedBox(height: 16),
+              SearchableDropdown(
+                hintText: 'اسم المختبر (اختياري)',
+                value: _labName,
+                items: _labNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _labName = val);
+                },
               ),
               const SizedBox(height: 16),
               InkWell(
@@ -200,6 +250,7 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
                                       final XFile? image = await picker.pickImage(source: ImageSource.camera);
                                       if (image != null) {
                                         setState(() {
+                                          _selectedFile = File(image.path);
                                           _selectedFileName = image.name;
                                         });
                                       }
@@ -216,6 +267,7 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
                                       );
                                       if (result != null) {
                                         setState(() {
+                                          _selectedFile = File(result.files.single.path!);
                                           _selectedFileName = result.files.single.name;
                                         });
                                       }
@@ -230,6 +282,7 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
                                       final XFile? image = await picker.pickImage(source: ImageSource.gallery);
                                       if (image != null) {
                                         setState(() {
+                                          _selectedFile = File(image.path);
                                           _selectedFileName = image.name;
                                         });
                                       }
@@ -254,35 +307,68 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
               ),
               const SizedBox(height: 32),
               ElevatedButton(
-                onPressed: () async {
+                onPressed: _isSaving ? null : () async {
                   if (_formKey.currentState!.validate() && _resultDate != null) {
+                    setState(() => _isSaving = true);
+                    
                     final provider = context.read<HealthRecordProvider>();
+                    final auth = context.read<AuthProvider>();
+                    
                     if (provider.currentRecordId == null) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('السجل الصحي غير متوفر')),
                       );
+                      setState(() => _isSaving = false);
                       return;
+                    }
+
+                    String? fileUrl = widget.initialData?['fileUrl'] ?? widget.initialData?['url'];
+                    String? fileType = widget.initialData?['fileType'];
+
+                    if (_selectedFile != null) {
+                      final uploadResult = await FileStorageService().handleMedicalFile(
+                        uid: auth.currentUser?.id ?? 'unknown',
+                        file: _selectedFile!,
+                        category: 'lab_results',
+                      );
+                      fileUrl = uploadResult?.cloudUrl ?? uploadResult?.localPath;
+                      fileType = _selectedFileName?.toLowerCase().endsWith('.pdf') == true ? 'pdf' : 'image';
                     }
                     
                     final newRecord = LabResultModel(
                       id: widget.isEditing ? widget.initialData!['id'] : 'lab_${DateTime.now().millisecondsSinceEpoch}',
                       healthRecordId: provider.currentRecordId!,
-                      type: _testNameController.text,
+                      type: _testName?.trim() ?? '',
                       date: _resultDate!,
                       result: _resultValueController.text.isEmpty ? 'تم الاستلام' : _resultValueController.text,
+                      labName: _labName?.trim() ?? '',
+                      referenceRange: _referenceRangeController.text.trim(),
+                      notes: _notesController.text.trim(),
+                      fileUrl: fileUrl,
+                      fileType: fileType,
                     );
                     
-                    if (widget.isEditing) {
-                      // context.read<HealthRecordProvider>().updateLabResult(newRecord);
-                    } else {
-                      await provider.addLabResult(newRecord);
-                    }
-                    
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل النتيجة بنجاح' : 'تم إضافة النتيجة بنجاح')),
-                      );
-                      Navigator.pop(context);
+                    try {
+                      if (widget.isEditing) {
+                        await LabResultRepository().update(newRecord);
+                      } else {
+                        await provider.addLabResult(newRecord);
+                      }
+                      
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(widget.isEditing ? 'تم تعديل النتيجة بنجاح' : 'تم إضافة النتيجة بنجاح')),
+                        );
+                        Navigator.pop(context);
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('حدث خطأ أثناء الحفظ: $e')),
+                        );
+                      }
+                    } finally {
+                      if (mounted) setState(() => _isSaving = false);
                     }
                   } else if (_resultDate == null) {
                     setState(() {});
@@ -292,8 +378,10 @@ class _AddLabResultScreenState extends State<AddLabResultScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   backgroundColor: AppTheme.azureBlue,
                 ),
-                child: Text(widget.isEditing ? 'حفظ التعديلات' : 'حفظ النتيجة',
-                    style: const TextStyle(fontSize: 16, color: AppTheme.pureWhite)),
+                child: _isSaving 
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : Text(widget.isEditing ? 'حفظ التعديلات' : 'حفظ النتيجة',
+                        style: const TextStyle(fontSize: 16, color: AppTheme.pureWhite)),
               ),
               const SizedBox(height: 24),
             ],

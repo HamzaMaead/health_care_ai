@@ -24,6 +24,9 @@ class UserModel {
   final List<String> healthRecordIds;
   final List<String> emergencyContactIds;
   final List<String> reminderIds;
+  final bool isProfileComplete;
+  final bool isVerified;
+  final bool is2FAEnabled;
 
   // ── Timestamps ──────────────────────────────────────────────────────────────
   final DateTime createdAt;
@@ -47,6 +50,9 @@ class UserModel {
     required this.healthRecordIds,
     required this.emergencyContactIds,
     required this.reminderIds,
+    this.isProfileComplete = false,
+    this.isVerified = false,
+    this.is2FAEnabled = false,
     required this.createdAt,
     this.updatedAt,
   });
@@ -77,6 +83,9 @@ class UserModel {
       'healthRecordIds': healthRecordIds,
       'emergencyContactIds': emergencyContactIds,
       'reminderIds': reminderIds,
+      'isProfileComplete': isProfileComplete,
+      'isVerified': isVerified,
+      'is2FAEnabled': is2FAEnabled,
       // Timestamps
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': (updatedAt ?? DateTime.now()).toIso8601String(),
@@ -90,7 +99,10 @@ class UserModel {
         name: map['name'] ?? 'مجهول',
         email: map['email'] ?? '',
         phone: map['phone'] ?? '',
-        photoUrl: map['photoUrl'],
+        // Clean local paths from Firestore
+        photoUrl: (map['photoUrl'] != null && map['photoUrl'].toString().startsWith('http')) 
+            ? map['photoUrl'] 
+            : null,
         role: UserRole.values.firstWhere(
           (e) => e.name == map['role'],
           orElse: () => UserRole.patient,
@@ -106,6 +118,9 @@ class UserModel {
         healthRecordIds: List<String>.from(map['healthRecordIds'] ?? []),
         emergencyContactIds: List<String>.from(map['emergencyContactIds'] ?? []),
         reminderIds: List<String>.from(map['reminderIds'] ?? []),
+        isProfileComplete: map['isProfileComplete'] ?? false,
+        isVerified: map['isVerified'] ?? false,
+        is2FAEnabled: map['is2FAEnabled'] ?? false,
         createdAt: map['createdAt'] != null
             ? DateTime.parse(map['createdAt'])
             : DateTime.now(),
@@ -148,6 +163,9 @@ class UserModel {
     List<String>? healthRecordIds,
     List<String>? emergencyContactIds,
     List<String>? reminderIds,
+    bool? isProfileComplete,
+    bool? isVerified,
+    bool? is2FAEnabled,
     DateTime? updatedAt,
   }) {
     return UserModel(
@@ -168,6 +186,9 @@ class UserModel {
       healthRecordIds: healthRecordIds ?? this.healthRecordIds,
       emergencyContactIds: emergencyContactIds ?? this.emergencyContactIds,
       reminderIds: reminderIds ?? this.reminderIds,
+      isProfileComplete: isProfileComplete ?? this.isProfileComplete,
+      isVerified: isVerified ?? this.isVerified,
+      is2FAEnabled: is2FAEnabled ?? this.is2FAEnabled,
       createdAt: createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
     );

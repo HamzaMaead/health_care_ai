@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/medical_card.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../../core/providers/profile_provider.dart';
 
 class EmergencyReadOnlyViewScreen extends StatelessWidget {
@@ -66,8 +68,11 @@ class EmergencyReadOnlyViewScreen extends StatelessWidget {
         children: [
           CircleAvatar(
             radius: 40,
-            backgroundColor: Colors.grey.shade200,
-            child: const Icon(Icons.person, size: 50, color: Colors.grey),
+            backgroundColor: AppTheme.azureBlue.withValues(alpha: 0.1),
+            backgroundImage: SafeImage.avatarImage(profile?.photoUrl),
+            child: profile?.photoUrl == null || SafeImage.avatarImage(profile?.photoUrl) == null
+                ? const Icon(Icons.person, size: 50, color: Colors.grey)
+                : null,
           ),
           const SizedBox(width: 16),
           Expanded(

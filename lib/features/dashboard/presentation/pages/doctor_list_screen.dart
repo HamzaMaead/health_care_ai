@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/user_repository.dart';
 import '../../../models/chat_session_model.dart';
@@ -261,10 +263,8 @@ class _DoctorCard extends StatelessWidget {
               CircleAvatar(
                 radius: 28,
                 backgroundColor: AppTheme.emeraldGreen.withValues(alpha: 0.12),
-                backgroundImage: doctor.photoUrl != null
-                    ? NetworkImage(doctor.photoUrl!)
-                    : null,
-                child: doctor.photoUrl == null
+                backgroundImage: SafeImage.avatarImage(doctor.photoUrl),
+                child: doctor.photoUrl == null || SafeImage.avatarImage(doctor.photoUrl) == null
                     ? const Icon(Icons.medical_services,
                         color: AppTheme.emeraldGreen, size: 30)
                     : null,

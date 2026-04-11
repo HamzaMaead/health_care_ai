@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
@@ -82,16 +83,11 @@ class FileViewerTabWidget extends StatelessWidget {
                                 IconButton(
                                   icon: const Icon(Icons.visibility, color: AppTheme.azureBlue),
                                   onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => FileViewerScreen(
-                                          fileName: fileName,
-                                          fileUrl: url,
-                                          fileType: file['type'] ?? 'unknown',
-                                        ),
-                                      ),
-                                    );
+                                    context.push('/file_viewer', extra: {
+                                      'fileName': fileName,
+                                      'fileUrl': url,
+                                      'fileType': file['type'] ?? 'unknown',
+                                    });
                                   },
                                   tooltip: 'عرض الملف',
                                 ),

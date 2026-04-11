@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/widgets/medical_card.dart';
+import '../../../../core/providers/auth_provider.dart';
 
 class DoctorSettingsMenuScreen extends StatelessWidget {
   const DoctorSettingsMenuScreen({super.key});
@@ -71,6 +73,26 @@ class DoctorSettingsMenuScreen extends StatelessWidget {
               'معلومات الإصدار وشروط الاستخدام وسياسة الخصوصية.',
               Icons.info_outline,
               '/settings/about',
+            ),
+            const SizedBox(height: 32),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              child: ElevatedButton.icon(
+                onPressed: () async {
+                  await context.read<AuthProvider>().logout();
+                  if (context.mounted) {
+                    context.go('/welcome');
+                  }
+                },
+                icon: const Icon(Icons.logout),
+                label: const Text('تسجيل الخروج'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.softCrimson,
+                  foregroundColor: AppTheme.pureWhite,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  minimumSize: const Size(double.infinity, 50),
+                ),
+              ),
             ),
             const SizedBox(height: 32),
           ],

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/widgets/medical_card.dart';
+import '../../../../../core/providers/health_record_provider.dart';
+import '../../../../../core/providers/measurements_provider.dart';
 
 class SearchResultsList extends StatelessWidget {
   final String query;
@@ -9,10 +13,12 @@ class SearchResultsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Simulated search logic and mock results
-    final bool hasResults = query.toLowerCase() != 'empty';
+    final healthRecordProvider = context.watch<HealthRecordProvider>();
+    final measurementsProvider = context.watch<MeasurementsProvider>();
+    
+    final results = _performSearch(healthRecordProvider, measurementsProvider, query);
 
-    if (!hasResults) {
+    if (results.isEmpty) {
       return _buildNoResultsState(context);
     }
 
@@ -24,59 +30,175 @@ class SearchResultsList extends StatelessWidget {
           style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 18),
         ),
         const SizedBox(height: 16),
-        _buildCategoryGroup(
-          context,
-          'الأدوية (Medications)',
-          Icons.medication,
-          AppTheme.azureBlue,
-          [
-            _MockResultItem(
-              title: 'Metformin 500mg',
-              type: 'Medication',
-              date: '2025-03-10',
-            ),
-            _MockResultItem(
-              title: 'Amoxicillin 250mg',
-              type: 'Medication',
-              date: '2024-11-05',
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _buildCategoryGroup(
-          context,
-          'القياسات החيوية (Measurements)',
-          Icons.monitor_heart,
-          AppTheme.emeraldGreen,
-          [
-            _MockResultItem(
-              title: 'قياس ضغط الدم (120/80)',
-              type: 'Measurement',
-              date: '2025-03-12',
-            ),
-            _MockResultItem(
-              title: 'قراءة السكر (110 mg/dL)',
-              type: 'Measurement',
-              date: '2025-03-14',
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _buildCategoryGroup(
-          context,
-          'التشخيصات (Diagnoses)',
-          Icons.healing,
-          AppTheme.softCrimson,
-          [
-            _MockResultItem(
-              title: 'ارتفاع ضغط الدم (Hypertension)',
-              type: 'Diagnosis',
-              date: '2023-01-20',
-            ),
-          ],
-        ),
+        
+        if (results.containsKey('medications') && results['medications']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'الأدوية',
+            Icons.medication,
+            AppTheme.azureBlue,
+            results['medications']!,
+            'medications',
+          ),
+
+        if (results.containsKey('diagnoses') && results['diagnoses']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'التشخيصات',
+            Icons.healing,
+            AppTheme.softCrimson,
+            results['diagnoses']!,
+            'diagnoses',
+          ),
+
+        if (results.containsKey('measurements') && results['measurements']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'القياسات الحيوية',
+            Icons.monitor_heart,
+            AppTheme.emeraldGreen,
+            results['measurements']!,
+            'measurements',
+          ),
+
+        if (results.containsKey('lab_results') && results['lab_results']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'النتائج المخبرية',
+            Icons.science,
+            Colors.purple,
+            results['lab_results']!,
+            'lab_results',
+          ),
+
+        if (results.containsKey('imaging_results') && results['imaging_results']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'نتائج التصوير',
+            Icons.image_search,
+            Colors.orange,
+            results['imaging_results']!,
+            'imaging_results',
+          ),
+
+        if (results.containsKey('vaccinations') && results['vaccinations']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'التطعيمات',
+            Icons.vaccines,
+            AppTheme.emeraldGreen,
+            results['vaccinations']!,
+            'vaccinations',
+          ),
+
+        if (results.containsKey('visits') && results['visits']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'الزيارات الطبية',
+            Icons.calendar_month,
+            Colors.teal,
+            results['visits']!,
+            'visits',
+          ),
+
+        if (results.containsKey('surgeries') && results['surgeries']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'العمليات الجراحية',
+            Icons.medical_information,
+            Colors.brown,
+            results['surgeries']!,
+            'surgeries',
+          ),
+
+        if (results.containsKey('allergies') && results['allergies']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'الحساسية',
+            Icons.do_not_disturb_alt,
+            Colors.red,
+            results['allergies']!,
+            'allergies',
+          ),
+
+        if (results.containsKey('files') && results['files']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'الملفات والمرفقات',
+            Icons.attach_file,
+            Colors.blueGrey,
+            results['files']!,
+            'files',
+          ),
+          
+        if (results.containsKey('ai_insights') && results['ai_insights']!.isNotEmpty)
+          _buildCategoryGroup(
+            context,
+            'تحليلات الذكاء الاصطناعي',
+            Icons.auto_awesome,
+            AppTheme.azureBlue,
+            results['ai_insights']!,
+            'ai_insights',
+          ),
       ],
     );
+  }
+
+  Map<String, List<Map<String, dynamic>>> _performSearch(
+    HealthRecordProvider provider, 
+    MeasurementsProvider measurementsProvider,
+    String query
+  ) {
+    final Map<String, List<Map<String, dynamic>>> results = {};
+    final lowercaseQuery = query.toLowerCase();
+
+    // 1. Search in Health Record categories
+    final categories = [
+      'diagnoses', 'medications', 'allergies', 'vaccinations', 
+      'lab_results', 'imaging_results', 'surgeries', 'visits', 'ai_insights', 'files'
+    ];
+
+    for (var category in categories) {
+      final records = provider.getRecords(category);
+      final filtered = records.where((record) {
+        final title = (record['title'] ?? record['summary'] ?? '').toString().toLowerCase();
+        final subtitle = (record['subtitle'] ?? record['recommendation'] ?? '').toString().toLowerCase();
+        final notes = (record['notes'] ?? '').toString().toLowerCase();
+        final doctor = (record['doctor'] ?? record['doctorName'] ?? '').toString().toLowerCase();
+        
+        return title.contains(lowercaseQuery) || 
+               subtitle.contains(lowercaseQuery) || 
+               notes.contains(lowercaseQuery) ||
+               doctor.contains(lowercaseQuery);
+      }).toList();
+
+      if (filtered.isNotEmpty) {
+        results[category] = filtered;
+      }
+    }
+
+    // 2. Search in Biometric Measurements
+    final measurements = measurementsProvider.allMeasurements;
+    final filteredMeasurements = measurements.where((m) {
+      final type = m.type.toLowerCase();
+      final value = m.value.toLowerCase();
+      final notes = (m.notes ?? '').toLowerCase();
+      
+      return type.contains(lowercaseQuery) || 
+             value.contains(lowercaseQuery) || 
+             notes.contains(lowercaseQuery);
+    }).map((m) => {
+      'id': m.id,
+      'title': '${m.type}: ${m.value}',
+      'subtitle': m.timestamp.toString().substring(0, 10),
+      'model': m, // Keep the model for navigation
+    }).toList();
+
+    if (filteredMeasurements.isNotEmpty) {
+      results['measurements'] = filteredMeasurements;
+    }
+
+    return results;
   }
 
   Widget _buildCategoryGroup(
@@ -84,7 +206,8 @@ class SearchResultsList extends StatelessWidget {
     String categoryName,
     IconData icon,
     Color color,
-    List<_MockResultItem> items,
+    List<Map<String, dynamic>> items,
+    String categoryKey,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,28 +242,80 @@ class SearchResultsList extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8.0),
               child: MedicalCard(
                 padding: EdgeInsets.zero,
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('الذهاب إلى تفاصيل: ${item.title}')),
-                  );
-                },
+                onTap: () => _handleItemTap(context, categoryKey, item),
                 child: ListTile(
-                  title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  title: Text(item['title'] ?? 'بدون عنوان', style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Row(
                     children: [
-                      Text('النوع: ${item.type}', style: Theme.of(context).textTheme.bodyMedium),
+                      Expanded(
+                        child: Text(
+                          item['subtitle'] ?? '', 
+                          style: Theme.of(context).textTheme.bodyMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       const SizedBox(width: 12),
-                      const Icon(Icons.circle, size: 4, color: AppTheme.subtitleColor),
-                      const SizedBox(width: 12),
-                      Text('التاريخ: ${item.date}', style: Theme.of(context).textTheme.bodyMedium),
+                      if (item['status'] != null) ...[
+                        const Icon(Icons.circle, size: 4, color: AppTheme.subtitleColor),
+                        const SizedBox(width: 12),
+                        Text(item['status'], style: Theme.of(context).textTheme.bodyMedium),
+                      ],
                     ],
                   ),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                 ),
               ),
             )),
+        const SizedBox(height: 16),
       ],
     );
+  }
+
+  void _handleItemTap(BuildContext context, String category, Map<String, dynamic> item) {
+    switch (category) {
+      case 'medications':
+        context.push('/add_medication', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'diagnoses':
+        context.push('/add_diagnosis', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'lab_results':
+        context.push('/add_lab_result', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'imaging_results':
+        context.push('/add_imaging_result', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'vaccinations':
+        context.push('/add_vaccination', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'visits':
+        context.push('/add_visit', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'surgeries':
+        context.push('/add_surgery', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'allergies':
+        context.push('/add_allergy', extra: {'isEditing': true, 'initialData': item});
+        break;
+      case 'measurements':
+        context.push('/add_reading', extra: {'isEditing': true, 'initialData': item['model']});
+        break;
+      case 'ai_insights':
+        context.push('/insight_report', extra: {'insight': item['model']});
+        break;
+      case 'files':
+        context.push('/file_viewer', extra: {
+          'fileName': item['title'],
+          'fileUrl': item['url'],
+          'fileType': item['type'],
+        });
+        break;
+      default:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('عرض تفاصيل: ${item['title']}')),
+        );
+    }
   }
 
   Widget _buildNoResultsState(BuildContext context) {
@@ -168,12 +343,4 @@ class SearchResultsList extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MockResultItem {
-  final String title;
-  final String type;
-  final String date;
-
-  _MockResultItem({required this.title, required this.type, required this.date});
 }

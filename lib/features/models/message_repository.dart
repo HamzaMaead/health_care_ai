@@ -50,10 +50,10 @@ class MessageRepository {
 
   // ── Read (stream) ─────────────────────────────────────────────────────────────
 
-  /// Returns a real-time stream of all messages in a session, ordered by time.
+  /// Returns a real-time stream of all messages in a session, ordered newest first.
   Stream<List<MessageModel>> streamMessages(String sessionId) {
     return _messages(sessionId)
-        .orderBy('timestamp', descending: false)
+        .orderBy('timestamp', descending: true)
         .snapshots()
         .map((snapshot) => snapshot.docs
             .map((doc) =>
@@ -140,6 +140,32 @@ class MessageRepository {
       await _messages(sessionId).doc(messageId).delete();
     } catch (e, stack) {
       AppLogger.error('Failed to delete message', e, stack);
+      rethrow;
+    }
+  }
+
+  /// حذف كافة الرسائل في المحادثة
+  Future<void> clearChatHistory(String sessionId) async {
+    try {
+      final messages = await _messages(sessionId).get();
+      final batch = _firestore.batch();
+      
+      for (var doc in messages.docs) {
+        batch.delete(doc.reference);
+      }
+      
+      // تحديث الجلسة لإزالة معاينة آخر رسالة
+      final sessionRef = _firestore.collection('chat_sessions').doc(sessionId);
+      batch.update(sessionRef, {
+        'lastMessageText': '',
+        'lastMessageAt': null,
+        'lastMessageSenderId': null,
+      });
+
+      await batch.commit();
+      AppLogger.info('Chat history cleared for session: $sessionId');
+    } catch (e, stack) {
+      AppLogger.error('Failed to clear chat history', e, stack);
       rethrow;
     }
   }

@@ -5,13 +5,11 @@ class VisitModel {
   final String healthRecordId;
   final DateTime date;
 
-  /// Display name of the doctor (kept for backward compatibility with existing data).
   final String doctorName;
-
-  /// FK → users (where role == 'doctor').
-  /// Null for legacy records created before the chat system existed.
   final String? doctorId;
-
+  final String reasonForVisit;
+  final String diagnosis;
+  final String treatment;
   final String notes;
 
   VisitModel({
@@ -20,6 +18,9 @@ class VisitModel {
     required this.date,
     required this.doctorName,
     this.doctorId,
+    required this.reasonForVisit,
+    required this.diagnosis,
+    required this.treatment,
     required this.notes,
   });
 
@@ -29,6 +30,9 @@ class VisitModel {
       'date': date.toIso8601String(),
       'doctorName': doctorName,
       'doctorId': doctorId,
+      'reasonForVisit': reasonForVisit,
+      'diagnosis': diagnosis,
+      'treatment': treatment,
       'notes': notes,
     };
   }
@@ -46,6 +50,9 @@ class VisitModel {
         }(),
         doctorName: map['doctorName'] ?? 'طبيب عام',
         doctorId: map['doctorId'],
+        reasonForVisit: map['reasonForVisit'] ?? '',
+        diagnosis: map['diagnosis'] ?? '',
+        treatment: map['treatment'] ?? '',
         notes: map['notes'] ?? '',
       );
     } catch (e) {
@@ -55,6 +62,9 @@ class VisitModel {
         date: DateTime.now(),
         doctorName: 'بيانات مشفرة',
         doctorId: null,
+        reasonForVisit: '',
+        diagnosis: '',
+        treatment: '',
         notes: 'تعذر فك التشفير',
       );
     }

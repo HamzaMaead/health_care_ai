@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../../../../core/theme/app_theme.dart';
 import '../../../../core/providers/health_record_provider.dart';
 
 class DashboardActionHistoryScreen extends StatelessWidget {
@@ -25,26 +24,21 @@ class DashboardActionHistoryScreen extends StatelessWidget {
     ];
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Colors.grey[50], // Sligthly grey background for contrast
       appBar: AppBar(
-        title: const Text('عرض السجل', style: TextStyle(color: Colors.black)),
+        title: const Text('السجل الطبي الشامل', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         elevation: 0,
+        centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_forward, color: Colors.black),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
-          },
+          onPressed: () => context.canPop() ? context.pop() : context.go('/'),
         ),
       ),
       body: provider.isLoading
           ? const Center(child: CircularProgressIndicator())
           : ListView.builder(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
               itemCount: sections.length,
               itemBuilder: (context, index) {
                 final section = sections[index];
@@ -53,90 +47,156 @@ class DashboardActionHistoryScreen extends StatelessWidget {
                 final icon = section['icon'] as IconData;
                 final color = section['color'] as Color;
 
-                final latestRecord = provider.getLatestRecord(key);
+                final records = provider.getRecords(key);
 
                 return Card(
                   margin: const EdgeInsets.only(bottom: 16.0),
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: color.withOpacity(0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(icon, color: color),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                title,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displayLarge
-                                    ?.copyWith(fontSize: 16, color: color),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        if (latestRecord == null) ...[
-                          Text(
-                            'لا توجد سجلات مسجلة',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(color: Colors.grey.shade500),
-                          ),
-                        ] else ...[
-                          Text(
-                            latestRecord['type'] ?? 'بدون عنوان',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyLarge
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 4),
-                          if (latestRecord['subtitle'] != null)
-                            Text(
-                              latestRecord['subtitle'],
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(color: Colors.grey.shade600),
-                            ),
-                          if (latestRecord['status'] != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8.0),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.azureBlue.withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  latestRecord['status'],
-                                  style: const TextStyle(
-                                      color: AppTheme.azureBlue,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
+                  elevation: 0, // Flat design
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: Colors.grey.withOpacity(0.1)),
+                  ),
+                  child: ExpansionTile(
+                    initiallyExpanded: records.isNotEmpty && (key == 'medications' || key == 'diagnoses'),
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: color.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(icon, color: color, size: 20),
                     ),
+                    title: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                    ),
+                    subtitle: Text(
+                      records.isEmpty ? 'لا توجد سجلات' : '${records.length} سجلات محفوظة',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
+                    ),
+                    children: [
+                      if (records.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(16.0),
+                          child: Text('لا توجد بيانات مسجلة في هذا القسم بعد.'),
+                        )
+                      else
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: records.length,
+                          separatorBuilder: (context, _) => Divider(color: Colors.grey.withOpacity(0.1), height: 1),
+                          itemBuilder: (context, recIndex) {
+                            final rec = records[recIndex];
+                            return _buildRecordItem(context, rec, color);
+                          },
+                        ),
+                    ],
                   ),
                 );
               },
             ),
+    );
+  }
+
+  Widget _buildRecordItem(BuildContext context, Map<String, dynamic> rec, Color accentColor) {
+    return Padding(
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  rec['title'] ?? rec['type'] ?? 'بدون عنوان',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+              if (rec['status'] != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: accentColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    rec['status'],
+                    style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 11),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.calendar_today_outlined, size: 12, color: Colors.grey),
+              const SizedBox(width: 4),
+              Text(
+                rec['subtitle'] ?? '-',
+                style: const TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Dynamic detailed tags
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (rec['dosage'] != null) _buildDetailTag('الجرعة: ${rec['dosage']}'),
+              if (rec['frequency'] != null) _buildDetailTag('التكرار: ${rec['frequency']}'),
+              if (rec['doctor'] != null || rec['doctorName'] != null)
+                 _buildDetailTag('الطبيب: ${rec['doctor'] ?? rec['doctorName']}'),
+              if (rec['result'] != null && rec['result'] != rec['status'])
+                 _buildDetailTag('النتيجة: ${rec['result']}'),
+              if (rec['severity'] != null) _buildDetailTag('الخطورة: ${rec['severity']}'),
+              if (rec['hospital'] != null) _buildDetailTag('المستشفى: ${rec['hospital']}'),
+            ],
+          ),
+          if (rec['notes'] != null && rec['notes'].toString().isNotEmpty && rec['notes'] != '-') ...[
+             const SizedBox(height: 12),
+             Container(
+               width: double.infinity,
+               padding: const EdgeInsets.all(12),
+               decoration: BoxDecoration(
+                 color: Colors.grey[100],
+                 borderRadius: BorderRadius.circular(8),
+               ),
+               child: Column(
+                 crossAxisAlignment: CrossAxisAlignment.start,
+                 children: [
+                   const Text('ملاحظات:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.grey)),
+                   const SizedBox(height: 4),
+                   Text(
+                     rec['notes'],
+                     style: const TextStyle(fontSize: 13, color: Colors.black87),
+                   ),
+                 ],
+               ),
+             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailTag(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.withOpacity(0.2)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 12, color: Colors.black54),
+      ),
     );
   }
 }

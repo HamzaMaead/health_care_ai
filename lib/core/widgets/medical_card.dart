@@ -18,7 +18,7 @@ class MedicalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: color ?? AppTheme.pureWhite,
+      color: color ?? Theme.of(context).cardTheme.color,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(

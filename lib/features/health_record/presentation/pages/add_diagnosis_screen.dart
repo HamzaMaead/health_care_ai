@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/diagnosis_model.dart';
 import '../../../models/diagnosis_repository.dart';
-
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/user_repository.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../models/user_model.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddDiagnosisScreen extends StatefulWidget {
   final bool isEditing;
@@ -23,13 +28,20 @@ class AddDiagnosisScreen extends StatefulWidget {
 
 class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
   final _formKey = GlobalKey<FormState>();
-
-  final _diagnosisNameController = TextEditingController();
-  final _doctorNameController = TextEditingController();
   final _notesController = TextEditingController();
 
+  String? _diagnosisName;
+  String? _doctorName;
   String _selectedStatus = 'مستقرة';
+  String _selectedSeverity = 'متوسطة';
   DateTime? _diagnosisDate;
+
+  List<String> _diagnosisNames = [];
+  List<String> _doctorNames = [];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
+  final _userRepo = UserRepository();
 
   final List<String> _statuses = [
     'مستقرة',
@@ -38,39 +50,82 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
     'متعافي',
   ];
 
+  final List<String> _severities = [
+    'منخفضة',
+    'متوسطة',
+    'عالية',
+    'حرجة',
+  ];
+
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _diagnosisNameController.text = widget.initialData!['title'] ?? '';
-      _doctorNameController.text = widget.initialData!['doctor'] ?? '';
+      _diagnosisName = widget.initialData!['title'] ?? widget.initialData!['diagnosis'] ?? '';
+      _doctorName = widget.initialData!['doctor'] ?? widget.initialData!['doctorName'] ?? '';
+      _notesController.text = widget.initialData!['notes'] ?? '';
       
       final initStatus = widget.initialData!['status'];
       if (initStatus != null && _statuses.contains(initStatus)) {
         _selectedStatus = initStatus;
       }
       
-      final dateStr = widget.initialData!['date']?.toString();
-      if (dateStr != null) {
-        try {
-          // Attempt to parse 'YYYY/MM/DD' or 'YYYY-MM-DD'
-          final normalizedDateStr = dateStr.replaceAll('/', '-');
-          _diagnosisDate = DateTime.tryParse(normalizedDateStr);
-          if (_diagnosisDate == null) {
-             final parts = dateStr.split(RegExp(r'[/ -]'));
-             if (parts.length >= 3) {
-               _diagnosisDate = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
-             }
-          }
-        } catch (_) {}
+      final initSeverity = widget.initialData!['severity'];
+      if (initSeverity != null && _severities.contains(initSeverity)) {
+        _selectedSeverity = initSeverity;
       }
+      
+      final dateValue = widget.initialData!['date'];
+      if (dateValue != null) {
+        if (dateValue is DateTime) {
+          _diagnosisDate = dateValue;
+        } else if (dateValue is Timestamp) {
+          _diagnosisDate = dateValue.toDate();
+        } else {
+          final dateStr = dateValue.toString();
+          try {
+            final normalizedDateStr = dateStr.replaceAll('/', '-');
+            _diagnosisDate = DateTime.tryParse(normalizedDateStr);
+            if (_diagnosisDate == null) {
+              final parts = dateStr.split(RegExp(r'[/ -]'));
+              if (parts.length >= 3) {
+                // Handle DD/MM/YYYY or YYYY/MM/DD
+                if (parts[0].length == 4) {
+                  _diagnosisDate = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+                } else {
+                  _diagnosisDate = DateTime(int.parse(parts[2]), int.parse(parts[1]), int.parse(parts[0]));
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getDiagnosisNames(),
+        _userRepo.getDoctors(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _diagnosisNames = results[0] as List<String>;
+          _doctorNames = (results[1] as List<UserModel>).map((u) => u.name).toList();
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for diagnosis', e);
+      if (mounted) setState(() => _isDataLoading = false);
     }
   }
 
   @override
   void dispose() {
-    _diagnosisNameController.dispose();
-    _doctorNameController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -96,7 +151,9 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
         title: Text(widget.isEditing ? 'تعديل تشخيص' : 'إضافة تشخيص جديد'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -105,13 +162,15 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
             children: [
               _buildSectionTitle('المعلومات الأساسية'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _diagnosisNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم التشخيص (مثال: السكري من النوع الأول)',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.local_hospital),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم التشخيص (مثال: السكري من النوع الأول)',
+                value: _diagnosisName,
+                items: _diagnosisNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _diagnosisName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم التشخيص'),
               ),
               const SizedBox(height: 16),
@@ -131,6 +190,26 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
                 onChanged: (String? newValue) {
                   setState(() {
                     _selectedStatus = newValue!;
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _selectedSeverity,
+                decoration: const InputDecoration(
+                  labelText: 'مستوى الخطورة',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.warning_amber),
+                ),
+                items: _severities.map((String severity) {
+                  return DropdownMenuItem<String>(
+                    value: severity,
+                    child: Text(severity),
+                  );
+                }).toList(),
+                onChanged: (String? newValue) {
+                  setState(() {
+                    _selectedSeverity = newValue!;
                   });
                 },
               ),
@@ -159,13 +238,15 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
               const SizedBox(height: 24),
               _buildSectionTitle('الطبيب والملاحظات'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _doctorNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الطبيب المعالج',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم الطبيب المعالج',
+                value: _doctorName,
+                items: _doctorNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _doctorName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم الطبيب'),
               ),
               const SizedBox(height: 16),
@@ -193,27 +274,26 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
                     final model = DiagnosisModel(
                       id: modelId,
                       healthRecordId: 'hr_${currentProfile.id}',
-                      diagnosis: '${_diagnosisNameController.text} (طبيب: ${_doctorNameController.text})',
+                      diagnosis: _diagnosisName?.trim() ?? '',
+                      severity: _selectedSeverity,
+                      status: _selectedStatus,
                       date: _diagnosisDate!,
-                      notes: 'الحالة: $_selectedStatus\nملاحظات: ${_notesController.text}',
+                      doctor: _doctorName?.trim() ?? 'غير محدد',
+                      notes: _notesController.text.trim(),
                     );
                     
                     if (widget.isEditing) {
                       await DiagnosisRepository().update(model);
-                      hrProvider.updateRecord('diagnoses', modelId, {
-                        'id': modelId,
-                        'title': model.diagnosis,
-                        'subtitle': model.date.toString().substring(0, 10),
-                        'status': 'معدّل',
-                      });
                     } else {
                       await hrProvider.addDiagnosis(model);
                     }
                     
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل التشخيص بنجاح' : 'تم إضافة التشخيص بنجاح')),
-                    );
-                    Navigator.pop(context);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل التشخيص بنجاح' : 'تم إضافة التشخيص بنجاح')),
+                      );
+                      Navigator.pop(context);
+                    }
                   } else if (_diagnosisDate == null) {
                     setState(() {});
                   }

@@ -11,21 +11,21 @@ Path _getNotchedPath(Size size) {
   // Radius of the notch to perfectly cradle a 60-pixel button (R=30)
   final double notchRadius = 36.0;
 
-  path.moveTo(0, 24);
+  /*path.moveTo(0, 24);
   path.quadraticBezierTo(0, 0, 24, 0);
-
+*/
   // Line to left of notch
-  path.lineTo(center - notchRadius - 14, 0);
+  /*path.lineTo(center - notchRadius - 14, 0);*/
 
   // Curve down into the notch smoothly
-  path.quadraticBezierTo(center - notchRadius, 0, center - notchRadius, 12);
-
+ /* path.quadraticBezierTo(center - notchRadius, 0, center - notchRadius, 12);
+*/
   // The notch arc (perfect semi-circle cut)
-  path.arcToPoint(
+ /* path.arcToPoint(
     Offset(center + notchRadius, 12),
     radius: Radius.circular(notchRadius),
     clockwise: false,
-  );
+  );*/
 
   // Curve back up smoothly
   path.quadraticBezierTo(center + notchRadius, 0, center + notchRadius + 14, 0);
@@ -48,34 +48,21 @@ Path _getNotchedPath(Size size) {
 
 class BottomNavBar extends StatelessWidget {
   final int currentIndex;
+  final ValueChanged<int>? onTap;
 
-  const BottomNavBar({super.key, required this.currentIndex});
+  const BottomNavBar({
+    super.key,
+    required this.currentIndex,
+    this.onTap,
+  });
 
   void _onItemTapped(BuildContext context, int index) {
-    if (index == currentIndex) return;
-
-    switch (index) {
-      case 0:
-        context.go('/');
-        break;
-      case 1:
-        context.go('/health_record');
-        break;
-      case 2:
-        context.go('/history');
-        break;
-      case 3:
-        context.go('/reminders');
-        break;
-      case 4:
-        context.go('/ai_analytics_tab');
-        break;
-      default:
-        break;
+    if (onTap != null) {
+      onTap!(index);
     }
   }
 
-  void _showRadialMenu(BuildContext context) {
+  /*void _showRadialMenu(BuildContext context) {
     showGeneralDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.6), // Darkens background
@@ -83,7 +70,10 @@ class BottomNavBar extends StatelessWidget {
       barrierLabel: 'Close Menu',
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, anim1, anim2) {
-        return _RadialAnimatedMenu(currentIndex: currentIndex);
+        return _RadialAnimatedMenu(
+          currentIndex: currentIndex,
+          onTap: onTap,
+        );
       },
       transitionBuilder: (context, anim1, anim2, child) {
         return BackdropFilter(
@@ -94,82 +84,77 @@ class BottomNavBar extends StatelessWidget {
           child: FadeTransition(opacity: anim1, child: child),
         );
       },
-    );
-  }
+    );*/
+  /*}*/
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.transparent, // Completely transparent container
-      child: SafeArea(
-        child: Container(
-          height:
-              120, // Taller space to fit vertical layout and floating button
-          padding: const EdgeInsets.only(bottom: 12, left: 16, right: 16),
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            clipBehavior: Clip.none,
-            children: [
-              // The Transparent Glass Notched Bar
-              SizedBox(
-                height: 75,
-                width: double.infinity,
-                child: ClipPath(
-                  clipper: NotchedBarClipper(),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: CustomPaint(
-                      painter: NotchedBarPainter(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _buildNavItem(
-                              context,
-                              icon: Icons.home_rounded,
-                              label: 'الرئيسية',
-                              index: 0,
-                            ),
-                            _buildNavItem(
-                              context,
-                              icon: Icons.auto_stories_rounded,
-                              label: 'السجل',
-                              index: 1,
-                            ),
-
-                            // Empty space for the notch to cradle the center button
-                            const SizedBox(width: 50),
-
-                            _buildNavItem(
-                              context,
-                              icon: Icons.notifications_active_rounded,
-                              label: 'التذكيرات',
-                              index: 3,
-                            ),
-                            _buildNavItem(
-                              context,
-                              icon: Icons.psychology_rounded,
-                              label: 'التحليلات',
-                              index: 4,
-                            ),
-                          ],
+      height: 120,
+      padding: const EdgeInsets.only(bottom: 12, left: 16, right: 16),
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
+          // The Transparent Glass Notched Bar (Clipped to the bar shape)
+          SizedBox(
+            height: 75,
+            width: double.infinity,
+            child: ClipPath(
+              clipper: NotchedBarClipper(),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: CustomPaint(
+                  painter: NotchedBarPainter(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10.0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _buildNavItem(
+                          context,
+                          icon: Icons.home_rounded,
+                          label: 'الرئيسية',
+                          index: 0,
                         ),
-                      ),
+                        _buildNavItem(
+                          context,
+                          icon: Icons.auto_stories_rounded,
+                          label: 'السجل',
+                          index: 1,
+                        ),
+                        _buildNavItem(
+                          context,
+                          icon: Icons.assessment_rounded,
+                          label: 'القياسات',
+                          index: 2,
+                        ),
+                        _buildNavItem(
+                          context,
+                          icon: Icons.notifications_active_rounded,
+                          label: 'التذكيرات',
+                          index: 3,
+                        ),
+                        _buildNavItem(
+                          context,
+                          icon: Icons.psychology_rounded,
+                          label: 'التحليلات',
+                          index: 4,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-
-              // The Elevated Center Button Over the Notch
-              Positioned(
-                top:
-                    3, // Perfectly aligns the center of the button with the top edge of the bar
-                child: _buildCenterButton(context),
-              ),
-            ],
+            ),
           ),
-        ),
+
+          // The Elevated Center Button Over the Notch
+          /*Positioned(
+            top: 3,
+            child: _buildCenterButton(context),
+          ),*/
+        ],
       ),
     );
   }
@@ -225,7 +210,7 @@ class BottomNavBar extends StatelessWidget {
     );
   }
 
-  Widget _buildCenterButton(BuildContext context) {
+  /*Widget _buildCenterButton(BuildContext context) {
     return GestureDetector(
       onTap: () => _showRadialMenu(context),
       child: Container(
@@ -250,7 +235,7 @@ class BottomNavBar extends StatelessWidget {
         child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
       ),
     );
-  }
+  }*/
 }
 
 // Clipper for the Blur filter
@@ -269,18 +254,10 @@ class NotchedBarPainter extends CustomPainter {
     final path = _getNotchedPath(size);
 
     final paint = Paint()
-      ..color = AppTheme.pureWhite
-          .withOpacity(0.15) // Highly transparent glass body
+      ..color = Colors.transparent
       ..style = PaintingStyle.fill;
 
-    final shadowPaint = Paint()
-      ..color = AppTheme.azureBlue.withOpacity(0.08)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 15);
-
-    // Draw shadow just outside the path
-    canvas.drawPath(path.shift(const Offset(0, 4)), shadowPaint);
-
-    // Draw highly transparent bar
+    // Removed shadow to avoid 'white' blur artifacts behind items
     canvas.drawPath(path, paint);
   }
 
@@ -288,15 +265,23 @@ class NotchedBarPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+/*
 // Tree Fan / Radial Animation Dialog
 class _RadialAnimatedMenu extends StatefulWidget {
   final int currentIndex;
-  const _RadialAnimatedMenu({required this.currentIndex});
+  final ValueChanged<int>? onTap;
+
+  const _RadialAnimatedMenu({
+    required this.currentIndex,
+    this.onTap,
+  });
 
   @override
   State<_RadialAnimatedMenu> createState() => _RadialAnimatedMenuState();
 }
+*/
 
+/*
 class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
@@ -333,7 +318,9 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
     _controller.reverse().then((_) {
       if (mounted) {
         Navigator.pop(context); // close dialog
-        if (widget.currentIndex != targetIndex) {
+        if (widget.onTap != null) {
+          widget.onTap!(targetIndex);
+        } else {
           context.go(route);
         }
       }
@@ -369,16 +356,17 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
                     angle: 3.57,
                     icon: Icons.assessment_rounded,
                     label: 'القياسات',
-                    route: '/history',
+                    route: ('/history'),
                     index: 2,
                     color: AppTheme.azureBlue,
                   ),
                   // Radial Option 2 (Top ~ 270 degrees) -> (270 * pi / 180 = 4.71 radians)
-                  _buildRadialOption(
+                  */
+/*_buildRadialOption(
                     angle: 4.71,
                     icon: Icons.health_and_safety_rounded,
                     label: 'السجل',
-                    route: '/health_record',
+                    route: ('/health_record'),
                     index: 1,
                     color: AppTheme.emeraldGreen,
                   ),
@@ -387,10 +375,11 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
                     angle: 5.84,
                     icon: Icons.notifications_active_rounded,
                     label: 'تذكير',
-                    route: '/reminders',
+                    route: ('/reminders'),
                     index: 3,
                     color: AppTheme.softCrimson,
-                  ),
+                  ),*//*
+
 
                   // Central Rotating Button (Identical to main button!)
                   RotationTransition(
@@ -469,7 +458,7 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppTheme.pureWhite,
+                color: Theme.of(context).cardTheme.color ?? Colors.white,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
@@ -486,7 +475,7 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppTheme.pureWhite.withOpacity(0.85),
+                color: (Theme.of(context).cardTheme.color ?? Colors.white).withOpacity(0.85),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -494,7 +483,7 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
-                  color: AppTheme.textColor.withOpacity(0.9),
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
             ),
@@ -504,3 +493,4 @@ class _RadialAnimatedMenuState extends State<_RadialAnimatedMenu>
     );
   }
 }
+*/

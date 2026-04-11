@@ -248,9 +248,9 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
                   icon: const Icon(Icons.keyboard_arrow_down, color: Colors.grey),
                   value: _selectedGender,
                   items: const [
-                    DropdownMenuItem(value: 'Male', child: Text('ذكر')),
-                    DropdownMenuItem(value: 'Female', child: Text('أنثى')),
-                    DropdownMenuItem(value: 'Unspecified', child: Text('غير محدد')),
+                    DropdownMenuItem(value: 'ذكر', child: Text('ذكر')),
+                    DropdownMenuItem(value: 'أنثى', child: Text('أنثى')),
+                    DropdownMenuItem(value: 'غير محدد', child: Text('غير محدد')),
                   ],
                   onChanged: (val) {
                     setState(() => _selectedGender = val);
@@ -613,9 +613,10 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
       }
 
       final String relationship = _selectedRelationship ?? 'أخرى';
+      final String profileId = 'prof_${DateTime.now().millisecondsSinceEpoch}';
 
       final newProfile = ProfileModel(
-        id: 'prof_${DateTime.now().millisecondsSinceEpoch}',
+        id: profileId,
         userId: uid,
         name: _patientNameController.text.trim(),
         relationship: relationship,
@@ -630,7 +631,13 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
         hasOtherConditions: _hasOtherConditions,
       );
 
+      // 1. Create the profile in Firestore first
       await profileProvider.createProfile(newProfile);
+
+      // 2. If an image was picked, upload it and update the profile
+      if (_profileImage != null) {
+        await profileProvider.updateProfilePhoto(profileId, _profileImage!);
+      }
 
       if (context.mounted) {
         _showSuccessPopup(context);

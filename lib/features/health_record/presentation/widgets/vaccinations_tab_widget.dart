@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../pages/add_vaccination_screen.dart';
 import 'health_record_card.dart';
@@ -14,22 +15,10 @@ class VaccinationsTabWidget extends StatelessWidget {
     final records = provider.getRecords('vaccinations');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 160), // Clear 120px BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'سجل التطعيمات والجرعات التنشيطية',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              const Text('💉', style: TextStyle(fontSize: 18)),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (records.isEmpty)
             const Center(child: Text('لا توجد تطعيمات مسجلة'))
           else
@@ -42,19 +31,14 @@ class VaccinationsTabWidget extends StatelessWidget {
                 date: record['subtitle'] ?? '',
                 lotNumber: record['lotNumber'] ?? '',
                 nextDate: record['nextDate'] ?? '',
+                doctor: record['doctor'] ?? 'غير محدد',
                 status: record['status'] ?? 'مكتمل',
-                statusColor: AppTheme.emeraldGreen,
-                icon: Icons.check,
+                notes: record['notes'] ?? '',
               ),
             )),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const AddVaccinationScreen()),
-              );
-            },
+            onPressed: () => context.push('/add_vaccination'),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
@@ -72,51 +56,37 @@ class VaccinationsTabWidget extends StatelessWidget {
     required String date,
     required String lotNumber,
     required String nextDate,
+    required String doctor,
     required String status,
-    required Color statusColor,
-    required IconData icon,
-    Color iconColor = Colors.black87,
+    required String notes,
   }) {
     return HealthRecordCard(
       title: title,
-      subtitle: date.contains('\n') ? date.split('\n').first : 'تاريخ الجرعة: $date',
+      subtitle: date,
       status: status,
-      statusColor: statusColor,
-      icon: icon,
-      iconColor: iconColor,
+      statusColor: AppTheme.azureBlue,
+      icon: Icons.vaccines,
+      iconColor: AppTheme.azureBlue,
       details: {
         'تاريخ الجرعة': date,
-        if (lotNumber.isNotEmpty) 'رقم التشغيلة': lotNumber,
+        if (lotNumber.isNotEmpty) 'رقم التشغيلة (Batch)': lotNumber,
         if (nextDate.isNotEmpty) 'الجرعة التالية': nextDate,
+        'الطبيب/الممرض': doctor,
+        if (notes.isNotEmpty) 'ملاحظات': notes,
       },
       onEdit: () {
-        showDialog(
-          context: context,
-          builder: (context) {
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.9,
-                  ),
-                  child: AddVaccinationScreen(
-                    isEditing: true,
-                    initialData: {
-                      'id': id,
-                      'title': title,
-                      'date': date,
-                      'lotNumber': lotNumber,
-                      'nextDate': nextDate,
-                    },
-                  ),
-                ),
-              ),
-            );
+        context.push('/add_vaccination', extra: {
+          'isEditing': true,
+          'initialData': {
+            'id': id,
+            'title': title,
+            'date': date,
+            'lotNumber': lotNumber,
+            'nextDate': nextDate,
+            'doctor': doctor,
+            'notes': notes,
           },
-        );
+        });
       },
       onDelete: () {
         context.read<HealthRecordProvider>().deleteRecord('vaccinations', id);

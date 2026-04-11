@@ -2,9 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/utils/app_logger.dart';
 import '../providers/shared_session_provider.dart';
 import '../../../models/shared_session_model.dart';
+import '../../../models/medication_model.dart';
+import '../../../models/diagnosis_model.dart';
+import '../../../models/visit_model.dart';
+import '../../../models/lab_result_model.dart';
+import '../../../models/vaccination_model.dart';
+import '../../../models/surgery_model.dart';
+import '../../../models/imaging_result_model.dart';
 import 'package:intl/intl.dart';
+
+import '../../../../core/providers/audit_log_provider.dart';
 
 class DoctorSharedViewScreen extends StatefulWidget {
   final String token;
@@ -19,8 +30,24 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<SharedSessionProvider>().fetchSessionData(widget.token);
+      if (widget.token.isEmpty) {
+        // Guard: no token was passed — show error immediately
+        context.read<SharedSessionProvider>().setError(
+          'رابط غير صالح. يرجى مسح رمز QR صحيح.',
+        );
+      } else {
+        context.read<SharedSessionProvider>().fetchSessionData(widget.token);
+      }
     });
+  }
+
+  /// ينقل المستخدم للوحة التحكم الصحيحة حسب دوره:
+  /// • طبيب  → /doctor_dashboard
+  /// • مريض  → /
+  void _navigateBack() {
+    final isDoctor =
+        context.read<AuthProvider>().currentUser?.isDoctor == true;
+    context.go(isDoctor ? '/doctor_dashboard' : '/');
   }
 
   @override
@@ -29,10 +56,13 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
       backgroundColor: AppTheme.lightBackground,
       appBar: AppBar(
         backgroundColor: AppTheme.azureBlue,
-        title: const Text('بوابة وصول الطبيب', style: TextStyle(color: Colors.white)),
+        title: const Text(
+          'بوابة وصول الطبيب',
+          style: TextStyle(color: Colors.white),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.close, color: Colors.white),
-          onPressed: () => context.go('/'),
+          onPressed: _navigateBack,
         ),
       ),
       body: Consumer<SharedSessionProvider>(
@@ -58,6 +88,16 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             return const Center(child: Text('لا توجد بيانات متاحة'));
           }
 
+          // Log activity when data is successfully viewed by a doctor
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            context.read<AuditLogProvider>().logActivity(
+              action: 'view',
+              title: 'عرض سجل مريض',
+              details: 'تم عرض السجل الطبي للمريض عبر رمز المشاركة: ${widget.token}',
+              profileId: provider.session?.patientId,
+            );
+          });
+
           return _buildPermittedDashboard(context, provider);
         },
       ),
@@ -77,7 +117,9 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             Text(
               'الوصول مرفوض',
               style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                    fontSize: 24, color: AppTheme.softCrimson),
+                fontSize: 24,
+                color: AppTheme.softCrimson,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -87,7 +129,7 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             ),
             const SizedBox(height: 24),
             ElevatedButton(
-              onPressed: () => context.go('/'),
+              onPressed: _navigateBack,
               child: const Text('العودة'),
             ),
           ],
@@ -97,11 +139,14 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
   }
 
   // ─── لوحة التحكم الرئيسية للطبيب ────────────────────────────────────────
-  Widget _buildPermittedDashboard(BuildContext context, SharedSessionProvider provider) {
+  Widget _buildPermittedDashboard(
+    BuildContext context,
+    SharedSessionProvider provider,
+  ) {
     final session = provider.session!;
     final remaining = session.remainingTime;
-    final hoursLeft  = remaining.inHours;
-    final minsLeft   = remaining.inMinutes % 60;
+    final hoursLeft = remaining.inHours;
+    final minsLeft = remaining.inMinutes % 60;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -117,7 +162,7 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
           const SizedBox(height: 24),
 
           // ─── القياسات الحيوية ──────────────────────────────────────────
-          if (session.selectedModules.contains('biometric_readings')) ...[
+          if (session.selectedModules.contains('measurements')) ...[
             _buildSectionTitle('القياسات الحيوية الأخيرة', Icons.monitor_heart),
             const SizedBox(height: 8),
             if (provider.biometrics.isEmpty)
@@ -145,15 +190,7 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             if (provider.medications.isEmpty)
               _buildEmptyState('لا توجد أدوية مسجلة')
             else
-              ...provider.medications.map((m) => Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: const Icon(Icons.medical_services, color: AppTheme.azureBlue),
-                      title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('الجرعة: ${m.dosage}\nالتكرار: ${m.frequency}'),
-                      isThreeLine: true,
-                    ),
-                  )),
+              ...provider.medications.map((m) => _buildMedicationCard(m)),
             const SizedBox(height: 24),
           ],
 
@@ -164,26 +201,46 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             if (provider.allergies.isEmpty)
               _buildEmptyState('لا توجد حساسية مسجلة')
             else
-              ...provider.allergies.map((a) => Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    color: a.severity == 'شديدة'
-                        ? AppTheme.softCrimson.withValues(alpha: 0.07)
-                        : null,
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.warning_amber,
-                        color: a.severity == 'شديدة' ? AppTheme.softCrimson : Colors.orange,
-                      ),
-                      title: Text(a.allergen, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('النوع: ${a.type} | الحِدّة: ${a.severity}'),
-                      trailing: a.symptoms.isNotEmpty
-                          ? Tooltip(
-                              message: 'الأعراض: ${a.symptoms}',
-                              child: const Icon(Icons.info_outline, color: Colors.grey),
-                            )
-                          : null,
+              ...provider.allergies.map(
+                (a) => Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  color: a.severity == 'شديدة'
+                      ? AppTheme.softCrimson.withValues(alpha: 0.07)
+                      : null,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.warning_amber,
+                      color: a.severity == 'شديدة'
+                          ? AppTheme.softCrimson
+                          : Colors.orange,
                     ),
-                  )),
+                    title: Text(
+                      a.allergen,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('النوع: ${a.type} | الحِدّة: ${a.severity}'),
+                        if (a.treatment.isNotEmpty)
+                          Text('العلاج الموصى به: ${a.treatment}', style: const TextStyle(fontSize: 11, color: Colors.teal)),
+                        if (a.notes.isNotEmpty)
+                          Text('ملاحظات إضافية: ${a.notes}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      ],
+                    ),
+                    trailing: a.symptoms.isNotEmpty
+                        ? Tooltip(
+                            message: 'الأعراض: ${a.symptoms}',
+                            child: const Icon(
+                              Icons.info_outline,
+                              color: Colors.grey,
+                            ),
+                          )
+                        : null,
+                    isThreeLine: a.treatment.isNotEmpty || a.notes.isNotEmpty,
+                  ),
+                ),
+              ),
             const SizedBox(height: 24),
           ],
 
@@ -194,17 +251,7 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             if (provider.labResults.isEmpty)
               _buildEmptyState('لا توجد فحوصات مسجلة')
             else
-              ...provider.labResults.map((lr) => Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: const Icon(Icons.biotech, color: AppTheme.azureBlue),
-                      title: Text(lr.type, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(
-                        'النتيجة: ${lr.result}\nالتاريخ: ${DateFormat('yyyy-MM-dd').format(lr.date)}',
-                      ),
-                      isThreeLine: true,
-                    ),
-                  )),
+              ...provider.labResults.map((lr) => _buildLabResultCard(lr)),
             const SizedBox(height: 24),
           ],
 
@@ -215,15 +262,7 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             if (provider.vaccinations.isEmpty)
               _buildEmptyState('لا توجد تطعيمات مسجلة')
             else
-              ...provider.vaccinations.map((vac) => Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: const Icon(Icons.vaccines, color: Colors.teal),
-                      title: Text(vac.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('التاريخ: ${DateFormat('yyyy-MM-dd').format(vac.date)}'),
-                      trailing: const Icon(Icons.check_circle, color: Colors.teal),
-                    ),
-                  )),
+              ...provider.vaccinations.map((vac) => _buildVaccinationCard(vac)),
             const SizedBox(height: 24),
           ],
 
@@ -234,18 +273,51 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
             if (provider.surgeries.isEmpty)
               _buildEmptyState('لا توجد عمليات جراحية مسجلة')
             else
-              ...provider.surgeries.map((sur) => Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: const Icon(Icons.local_hospital, color: AppTheme.azureBlue),
-                      title: Text(sur.procedure, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(
-                        'التاريخ: ${DateFormat('yyyy-MM-dd').format(sur.date)}\n'
-                        'الطبيب: ${sur.surgeon} | المستشفى: ${sur.hospital}',
-                      ),
-                      isThreeLine: true,
-                    ),
-                  )),
+              ...provider.surgeries.map((sur) => _buildSurgeryCard(sur)),
+            const SizedBox(height: 24),
+          ],
+
+          // ─── التشخيصات الطبية ─────────────────────────────────────────
+          if (session.selectedModules.contains('diagnoses')) ...[
+            _buildSectionTitle('التشخيصات الطبية', Icons.assignment_turned_in),
+            const SizedBox(height: 8),
+            if (provider.diagnoses.isEmpty)
+              _buildEmptyState('لا توجد تشخيصات مسجلة')
+            else
+              ...provider.diagnoses.map((d) => _buildDiagnosisCard(d)),
+            const SizedBox(height: 24),
+          ],
+
+          // ─── الزيارات الطبية ──────────────────────────────────────────
+          if (session.selectedModules.contains('visits')) ...[
+            _buildSectionTitle('سجل الزيارات', Icons.history),
+            const SizedBox(height: 8),
+            if (provider.visits.isEmpty)
+              _buildEmptyState('لا توجد زيارات سابقة مسجلة')
+            else
+              ...provider.visits.map((v) => _buildVisitCard(v)),
+            const SizedBox(height: 24),
+          ],
+
+          // ─── النتائج الإشعاعية ─────────────────────────────────────────
+          if (session.selectedModules.contains('imaging_results')) ...[
+            _buildSectionTitle('النتائج الإشعاعية', Icons.portrait),
+            const SizedBox(height: 8),
+            if (provider.imagingResults.isEmpty)
+              _buildEmptyState('لا توجد نتائج إشعاعية')
+            else
+              ...provider.imagingResults.map((img) => _buildImagingCard(img)),
+            const SizedBox(height: 24),
+          ],
+
+          // ─── المستندات والملفات الطبية ───────────────────────────────────
+          if (session.selectedModules.contains('documents')) ...[
+            _buildSectionTitle('المستندات والملفات', Icons.file_present),
+            const SizedBox(height: 8),
+            if (provider.documents.isEmpty)
+              _buildEmptyState('لا توجد ملفات متوفرة')
+            else
+              ...provider.documents.map((doc) => _buildDocumentCard(doc)),
             const SizedBox(height: 24),
           ],
 
@@ -271,15 +343,23 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
 
   // ─── مكوّنات البناء ─────────────────────────────────────────────────────
 
-  Widget _buildSessionHeader(SharedSessionModel session, int hoursLeft, int minsLeft) {
+  Widget _buildSessionHeader(
+    SharedSessionModel session,
+    int hoursLeft,
+    int minsLeft,
+  ) {
     final isExpiringSoon = hoursLeft < 2;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: (isExpiringSoon ? Colors.red : Colors.amber).withValues(alpha: 0.1),
+        color: (isExpiringSoon ? Colors.red : Colors.amber).withValues(
+          alpha: 0.1,
+        ),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: (isExpiringSoon ? Colors.red : Colors.amber).withValues(alpha: 0.5),
+          color: (isExpiringSoon ? Colors.red : Colors.amber).withValues(
+            alpha: 0.5,
+          ),
         ),
       ),
       child: Column(
@@ -339,7 +419,10 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
         const Spacer(),
         const Icon(Icons.shield, size: 14, color: Colors.grey),
         const SizedBox(width: 4),
-        const Text('مشاركة آمنة', style: TextStyle(fontSize: 11, color: Colors.grey)),
+        const Text(
+          'مشاركة آمنة',
+          style: TextStyle(fontSize: 11, color: Colors.grey),
+        ),
       ],
     );
   }
@@ -386,7 +469,10 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
           Icons.monitor_heart,
           color: b.isAbnormal ? AppTheme.softCrimson : AppTheme.azureBlue,
         ),
-        title: Text('${b.type}: ${b.value}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(
+          '${b.type}: ${b.value}',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
         subtitle: Text(DateFormat('yyyy-MM-dd HH:mm').format(b.timestamp)),
         trailing: b.isAbnormal
             ? const Icon(Icons.warning, color: Colors.orange)
@@ -404,8 +490,8 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
       color: isCritical
           ? AppTheme.softCrimson.withValues(alpha: 0.07)
           : isHigh
-              ? Colors.orange.withValues(alpha: 0.07)
-              : null,
+          ? Colors.orange.withValues(alpha: 0.07)
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(14.0),
         child: Column(
@@ -448,15 +534,297 @@ class _DoctorSharedViewScreenState extends State<DoctorSharedViewScreen> {
   Widget _buildSeverityChip(String level) {
     final (label, color) = switch (level) {
       'critical' => ('حرج', Colors.red),
-      'high'     => ('عالي', Colors.orange),
-      'medium'   => ('متوسط', Colors.amber),
-      _          => ('منخفض', Colors.green),
+      'high' => ('عالي', Colors.orange),
+      'medium' => ('متوسط', Colors.amber),
+      _ => ('منخفض', Colors.green),
     };
     return Chip(
-      label: Text(label, style: const TextStyle(fontSize: 10, color: Colors.white)),
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 10, color: Colors.white),
+      ),
       backgroundColor: color,
       padding: EdgeInsets.zero,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
+  Widget _buildDiagnosisCard(DiagnosisModel d) {
+    AppLogger.info('Building DiagnosisCard for: ${d.diagnosis}');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.assignment_turned_in, color: AppTheme.azureBlue),
+        title: Row(
+          children: [
+            Expanded(child: Text(d.diagnosis, style: const TextStyle(fontWeight: FontWeight.bold))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.blue.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                d.status,
+                style: const TextStyle(fontSize: 10, color: Colors.blue, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('التاريخ: ${DateFormat('yyyy-MM-dd').format(d.date)} | الحِدّة: ${d.severity}'),
+            if (d.notes.isNotEmpty)
+              Text('الملاحظات: ${d.notes}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          ],
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
+  Widget _buildMedicationCard(MedicationModel m) {
+    AppLogger.info('Building MedicationCard for: ${m.name}');
+    final isActive = m.status == 'نشط';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.medical_services, color: AppTheme.azureBlue),
+        title: Row(
+          children: [
+            Expanded(child: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: isActive ? Colors.green.withValues(alpha: 0.1) : Colors.grey.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                m.status,
+                style: TextStyle(
+                  fontSize: 10, 
+                  color: isActive ? Colors.green : Colors.grey, 
+                  fontWeight: FontWeight.bold
+                ),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('النوع: ${m.type} | الجرعة: ${m.dosage}'),
+            Text('التكرار: ${m.frequency}'),
+            Text('الطبيب الواصف: ${m.doctor.isNotEmpty ? m.doctor : "غير محدد"}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+            if (m.startDate != null)
+              Text(
+                'بدأ في: ${DateFormat('yyyy-MM-dd').format(m.startDate!)}' + 
+                (m.endDate != null ? ' | ينتهي: ${DateFormat('yyyy-MM-dd').format(m.endDate!)}' : ''),
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            if (m.notes.isNotEmpty)
+              Text('ملاحظات: ${m.notes}', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+          ],
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
+  Widget _buildVisitCard(VisitModel v) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.history, color: AppTheme.azureBlue),
+        title: Text(v.reasonForVisit.isNotEmpty ? v.reasonForVisit : 'زيارة طبية', style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('الطبيب: ${v.doctorName}'),
+            Text('بتاريخ: ${DateFormat('yyyy-MM-dd').format(v.date)}'),
+            if (v.diagnosis.isNotEmpty)
+              Text('التشخيص: ${v.diagnosis}', style: const TextStyle(fontSize: 12, color: Colors.indigo, fontWeight: FontWeight.w500)),
+            if (v.treatment.isNotEmpty)
+              Text('العلاج: ${v.treatment}', style: const TextStyle(fontSize: 12, color: AppTheme.emeraldGreen)),
+            if (v.notes.isNotEmpty)
+              Text('ملاحظات: ${v.notes}', style: const TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic)),
+          ],
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
+  Widget _buildLabResultCard(LabResultModel lr) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.biotech, color: AppTheme.azureBlue, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    lr.type,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ),
+                Text(
+                  DateFormat('yyyy-MM-dd').format(lr.date),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _buildClinicalTag('النتيجة: ${lr.result}', Colors.indigo),
+                if (lr.referenceRange.isNotEmpty) _buildClinicalTag('المعدل: ${lr.referenceRange}', Colors.grey),
+                if (lr.labName.isNotEmpty) _buildClinicalTag('المختبر: ${lr.labName}', Colors.blueGrey),
+              ],
+            ),
+            if (lr.notes.isNotEmpty) _buildClinicalNotes(lr.notes),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVaccinationCard(VaccinationModel vac) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.vaccines, color: Colors.teal, size: 20),
+        title: Text(vac.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('التاريخ: ${DateFormat('yyyy-MM-dd').format(vac.date)}'),
+            if (vac.notes.isNotEmpty) Text('ملاحظات: ${vac.notes}', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+          ],
+        ),
+        trailing: const Icon(Icons.check_circle, color: Colors.teal, size: 18),
+      ),
+    );
+  }
+
+  Widget _buildSurgeryCard(SurgeryModel sur) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.local_hospital, color: Colors.indigo, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(sur.procedure, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+                Text(DateFormat('yyyy-MM-dd').format(sur.date), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _buildClinicalTag('الجراح: ${sur.surgeon}', Colors.indigo),
+                if (sur.hospital.isNotEmpty) _buildClinicalTag('المستشفى: ${sur.hospital}', Colors.blueGrey),
+              ],
+            ),
+            if (sur.notes.isNotEmpty) _buildClinicalNotes(sur.notes),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClinicalTag(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.2)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+
+  Widget _buildClinicalNotes(String notes) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.grey[50],
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.grey.withOpacity(0.1)),
+      ),
+      child: Text(
+        notes,
+        style: const TextStyle(fontSize: 11, color: Colors.black87, height: 1.4),
+      ),
+    );
+  }
+
+  Widget _buildImagingCard(ImagingResultModel img) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.portrait, color: Colors.teal, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(img.type, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+                Text(DateFormat('yyyy-MM-dd').format(img.date), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _buildClinicalTag('النتيجة: ${img.result}', Colors.teal),
+            if (img.radiologistName.isNotEmpty) 
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _buildClinicalTag('طبيب الأشعة: ${img.radiologistName}', Colors.blueGrey),
+              ),
+            if (img.notes.isNotEmpty) _buildClinicalNotes(img.notes),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDocumentCard(Map<String, dynamic> doc) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.file_copy, color: AppTheme.azureBlue),
+        title: Text(doc['title'] ?? 'ملف طبي', style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text('النوع: ${doc['type'] ?? 'PDF'}'),
+        trailing: const Icon(Icons.download, color: Colors.grey, size: 18),
+        onTap: () {
+          // Implement file viewing logic here
+        },
+      ),
     );
   }
 }

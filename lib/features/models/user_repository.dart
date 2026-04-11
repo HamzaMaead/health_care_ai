@@ -10,7 +10,12 @@ class UserRepository {
 
   Future<void> createUser(UserModel user) async {
     try {
-      await _collection.doc(user.id).set(user.toMap());
+      final data = user.toMap();
+      // Ensure local paths are never persisted to Firestore
+      if (data['photoUrl'] != null && !data['photoUrl'].toString().startsWith('http')) {
+        data.remove('photoUrl');
+      }
+      await _collection.doc(user.id).set(data);
       AppLogger.info('User created: ${user.id}');
     } catch (e, stack) {
       AppLogger.error('Failed to create user', e, stack);
@@ -20,7 +25,12 @@ class UserRepository {
 
   Future<void> updateUser(UserModel user) async {
     try {
-      await _collection.doc(user.id).update(user.toMap());
+      final data = user.toMap();
+      // Ensure local paths are never persisted to Firestore
+      if (data['photoUrl'] != null && !data['photoUrl'].toString().startsWith('http')) {
+        data.remove('photoUrl');
+      }
+      await _collection.doc(user.id).update(data);
       AppLogger.info('User updated: ${user.id}');
     } catch (e, stack) {
       AppLogger.error('Failed to update user', e, stack);

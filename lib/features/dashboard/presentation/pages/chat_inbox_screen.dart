@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/chat_provider.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../models/chat_session_model.dart';
 import '../../../models/user_model.dart';
 
@@ -64,6 +66,7 @@ class ChatInboxScreen extends StatelessWidget {
 
       // FAB to start a new consultation
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'chat_inbox_fab_patient',
         onPressed: () => context.push('/doctors'),
         backgroundColor: AppTheme.emeraldGreen,
         icon: const Icon(Icons.add, color: Colors.white),
@@ -189,10 +192,8 @@ class _SessionTile extends StatelessWidget {
                 backgroundColor: otherUser?.isDoctor == true
                     ? AppTheme.emeraldGreen.withValues(alpha: 0.15)
                     : AppTheme.azureBlue.withValues(alpha: 0.15),
-                backgroundImage: otherUser?.photoUrl != null
-                    ? NetworkImage(otherUser!.photoUrl!)
-                    : null,
-                child: otherUser?.photoUrl == null
+                backgroundImage: SafeImage.avatarImage(otherUser?.photoUrl),
+                child: otherUser?.photoUrl == null || SafeImage.avatarImage(otherUser?.photoUrl) == null
                     ? Icon(
                         otherUser?.isDoctor == true
                             ? Icons.medical_services

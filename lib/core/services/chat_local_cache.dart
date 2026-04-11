@@ -117,7 +117,7 @@ class ChatLocalCache {
     }
   }
 
-  /// Returns cached messages for a session, ordered oldest → newest.
+  /// Returns cached messages for a session, ordered newest → oldest.
   Future<List<MessageModel>> getMessages(String sessionId) async {
     final db = _db;
     if (db == null) return [];
@@ -126,7 +126,7 @@ class ChatLocalCache {
         _table,
         where: 'sessionId = ?',
         whereArgs: [sessionId],
-        orderBy: 'timestamp ASC',
+        orderBy: 'timestamp DESC',
         limit: maxMessagesPerSession,
       );
       return rows.map(_rowToMessage).toList();

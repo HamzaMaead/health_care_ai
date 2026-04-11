@@ -94,6 +94,7 @@ class ActiveSharesScreen extends StatelessWidget {
       ),
 
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'active_shares_new_link_fab',
         backgroundColor: AppTheme.azureBlue,
         onPressed: () => context.push('/share_center'),
         icon: const Icon(Icons.add, color: Colors.white),
@@ -284,7 +285,7 @@ class _ShareSessionCard extends StatelessWidget {
   }
 
   void _viewAsDoctor(BuildContext context) {
-    context.push('/patient_record_view', extra: {'session': session});
+    context.push('/share/${session.token}');
   }
 
   void _confirmRevoke(BuildContext context) {

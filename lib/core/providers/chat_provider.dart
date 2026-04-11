@@ -160,8 +160,9 @@ class ChatProvider extends ChangeNotifier {
 
           // Only process truly NEW messages (not initial load)
           if (messages.length > prevCount) {
-            final newMessages =
-                messages.sublist(prevCount);
+            // Since stream is newest-first, new messages are at the beginning
+            final newMessagesCount = messages.length - prevCount;
+            final newMessages = messages.sublist(0, newMessagesCount).reversed.toList();
 
             for (final msg in newMessages) {
               // Only notify for messages from the OTHER person
@@ -202,5 +203,21 @@ class ChatProvider extends ChangeNotifier {
   /// Clears cache for a specific session.
   Future<void> clearSessionCache(String sessionId) {
     return _localCache.clearSession(sessionId);
+  }
+
+  /// حذف كافة الرسائل من السيرفر ومن الذاكرة المحلية
+  Future<void> clearFullChatHistory(String sessionId) async {
+    try {
+      // 1. مسح من السيرفر
+      await _messageRepo.clearChatHistory(sessionId);
+      
+      // 2. مسح من الذاكرة المحلية
+      await _localCache.clearSession(sessionId);
+      
+      notifyListeners();
+    } catch (e) {
+      AppLogger.error('Error clearing full chat history', e);
+      rethrow;
+    }
   }
 }

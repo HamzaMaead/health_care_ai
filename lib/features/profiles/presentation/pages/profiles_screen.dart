@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/profile_provider.dart';
@@ -17,10 +19,9 @@ class ProfilesScreen extends StatelessWidget {
         elevation: 0,
         title: Text(
           'إدارة الملفات الصحية',
-          style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                color: Colors.white,
-                fontSize: 20,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.displayLarge?.copyWith(color: Colors.white, fontSize: 20),
         ),
         centerTitle: true,
         leading: IconButton(
@@ -41,7 +42,12 @@ class ProfilesScreen extends StatelessWidget {
           return Stack(
             children: [
               SingleChildScrollView(
-                padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 80.0),
+                padding: const EdgeInsets.only(
+                  left: 16.0,
+                  right: 16.0,
+                  top: 16.0,
+                  bottom: 80.0,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -55,14 +61,16 @@ class ProfilesScreen extends StatelessWidget {
                     else if (profiles.isEmpty)
                       _buildEmptyState(context)
                     else
-                      ...profiles.map((profile) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _buildProfileCard(
-                          context,
-                          profile: profile,
-                          profileProvider: profileProvider,
+                      ...profiles.map(
+                        (profile) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _buildProfileCard(
+                            context,
+                            profile: profile,
+                            profileProvider: profileProvider,
+                          ),
                         ),
-                      )),
+                      ),
 
                     const SizedBox(height: 24),
                   ],
@@ -89,10 +97,8 @@ class ProfilesScreen extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         'إنشاء ملف جديد',
-                        style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                              fontSize: 18,
-                              color: Colors.white,
-                            ),
+                        style: Theme.of(context).textTheme.displayLarge
+                            ?.copyWith(fontSize: 18, color: Colors.white),
                       ),
                     ],
                   ),
@@ -115,12 +121,16 @@ class ProfilesScreen extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               'لا توجد ملفات صحية بعد',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Colors.grey),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: Colors.grey),
             ),
             const SizedBox(height: 8),
             Text(
               'اضغط على "إنشاء ملف جديد" لإضافة ملفك الشخصي',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Colors.grey),
               textAlign: TextAlign.center,
             ),
           ],
@@ -149,17 +159,17 @@ class ProfilesScreen extends StatelessWidget {
                     Text(
                       'الغرض:',
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            color: AppTheme.azureBlue,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        color: AppTheme.azureBlue,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'للمستخدم بإدارة والتبديل بين الملفات الصحية لأفراد العائلة (أو ملفه الشخصي).',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Colors.black87,
-                            height: 1.5,
-                          ),
+                        color: Colors.black87,
+                        height: 1.5,
+                      ),
                     ),
                   ],
                 ),
@@ -175,11 +185,13 @@ class ProfilesScreen extends StatelessWidget {
               decoration: const BoxDecoration(
                 color: Colors.white,
                 shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(color: Colors.black12, blurRadius: 4),
-                ],
+                boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
               ),
-              child: const Icon(Icons.track_changes, color: Colors.red, size: 24),
+              child: const Icon(
+                Icons.track_changes,
+                color: Colors.red,
+                size: 24,
+              ),
             ),
           ),
         ],
@@ -194,7 +206,9 @@ class ProfilesScreen extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           'قائمة الملفات الصحية',
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(width: 8),
         const Icon(Icons.article_outlined, color: AppTheme.azureBlue, size: 20),
@@ -253,7 +267,7 @@ class ProfilesScreen extends StatelessWidget {
     final age = DateTime.now().year - profile.birthDate.year;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -272,7 +286,10 @@ class ProfilesScreen extends StatelessWidget {
               CircleAvatar(
                 radius: 26,
                 backgroundColor: relationshipColor.withValues(alpha: 0.1),
-                child: Icon(icon, color: relationshipColor, size: 28),
+                backgroundImage: SafeImage.avatarImage(profile.photoUrl),
+                child: profile.photoUrl == null || SafeImage.avatarImage(profile.photoUrl) == null
+                    ? Icon(icon, color: relationshipColor, size: 30)
+                    : null,
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -281,35 +298,49 @@ class ProfilesScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          profile.name,
-                          style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                                fontSize: 18,
-                                color: Colors.black,
-                              ),
+                        Expanded(
+                          child: Text(
+                            profile.name,
+                            style: Theme.of(context).textTheme.displayLarge
+                                ?.copyWith(fontSize: 16, color: Colors.black),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
                         ),
                         if (isActive) ...[
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                             decoration: BoxDecoration(
                               color: AppTheme.azureBlue.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Text(
                               'نشط',
-                              style: TextStyle(fontSize: 11, color: AppTheme.azureBlue),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.azureBlue,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
                       ],
                     ),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
-                        Text('العلاقة: ', style: Theme.of(context).textTheme.bodyMedium),
+                        Text(
+                          'العلاقة: ',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
                         Text(
                           profile.relationship,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
                                 color: relationshipColor,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -317,29 +348,22 @@ class ProfilesScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Text(
                           '$age سنة',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: Colors.grey),
                         ),
                       ],
                     ),
-                    if (profile.bloodType.isNotEmpty && profile.bloodType != 'Unknown')
-                      Text(
-                        'فصيلة الدم: ${profile.bloodType}',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey),
-                      ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.chevron_right, color: AppTheme.azureBlue, size: 20),
+              const Icon(
+                Icons.chevron_right,
+                color: AppTheme.azureBlue,
+                size: 24,
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -350,15 +374,17 @@ class ProfilesScreen extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.red,
                     side: BorderSide(color: Colors.red.shade300),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      Icon(Icons.delete_outline, size: 20),
+                      SizedBox(width: 8),
                       Text('حذف'),
-                      SizedBox(width: 6),
-                      Icon(Icons.delete_outline, size: 18, color: Colors.red),
                     ],
                   ),
                 ),
@@ -370,25 +396,30 @@ class ProfilesScreen extends StatelessWidget {
                     profileProvider.switchProfile(profile.id);
                     context.go('/');
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('تم التبديل إلى ملف ${profile.name}')),
+                      SnackBar(
+                        content: Text('تم التبديل إلى ملف ${profile.name}'),
+                      ),
                     );
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isActive ? Colors.grey.shade300 : AppTheme.azureBlue,
+                    backgroundColor: isActive
+                        ? Colors.grey.shade300
+                        : AppTheme.azureBlue,
                     foregroundColor: isActive ? Colors.grey : Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(isActive ? 'الملف النشط' : 'تفعيل'),
-                      const SizedBox(width: 6),
                       Icon(
                         isActive ? Icons.check_circle : Icons.swap_horiz,
-                        size: 18,
-                        color: isActive ? Colors.grey : Colors.white,
+                        size: 20,
                       ),
+                      const SizedBox(width: 8),
+                      Text(isActive ? 'الملف النشط' : 'تفعيل'),
                     ],
                   ),
                 ),
@@ -400,12 +431,18 @@ class ProfilesScreen extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context, ProfileModel profile, ProfileProvider provider) {
+  void _confirmDelete(
+    BuildContext context,
+    ProfileModel profile,
+    ProfileProvider provider,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد الحذف'),
-        content: Text('هل أنت متأكد من حذف ملف "${profile.name}"؟ لا يمكن التراجع عن هذا الإجراء.'),
+        content: Text(
+          'هل أنت متأكد من حذف ملف "${profile.name}"؟ لا يمكن التراجع عن هذا الإجراء.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),

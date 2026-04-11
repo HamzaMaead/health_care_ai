@@ -56,6 +56,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'emergency_contacts_add_fab',
         onPressed: () {
           _showAddEditContactDialog(context);
         },

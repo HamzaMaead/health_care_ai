@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../pages/file_viewer_screen.dart';
 import '../pages/add_imaging_result_screen.dart';
@@ -15,22 +16,10 @@ class ImagingResultsTabWidget extends StatelessWidget {
     final records = provider.getRecords('imaging_results');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 160), // Clear 120px BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'نتائج التصوير المسجلة',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.image_search, color: AppTheme.azureBlue),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (records.isEmpty)
             const Center(child: Text('لا توجد نتائج تصوير مسجلة'))
           else
@@ -42,22 +31,16 @@ class ImagingResultsTabWidget extends StatelessWidget {
                 imagingType: record['title'] ?? '',
                 date: record['subtitle'] ?? '',
                 findings: record['result'] ?? '',
-                radiologistName: record['radiologist'] ?? '',
+                radiologistName: record['radiologistName'] ?? record['radiologist'] ?? '',
                 notes: record['notes'] ?? '',
                 fileUrl: record['url'] ?? '',
+                fileType: record['fileType'] ?? 'pdf',
                 isDicom: (record['url'] ?? '').toString().contains('dicom'),
               ),
             )),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AddImagingResultScreen(),
-                ),
-              );
-            },
+            onPressed: () => context.push('/add_imaging_result'),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
@@ -77,8 +60,11 @@ class ImagingResultsTabWidget extends StatelessWidget {
     required String radiologistName,
     required String notes,
     required String fileUrl,
+    required String fileType,
     required bool isDicom,
   }) {
+    final doctor = context.read<HealthRecordProvider>().getRecords('imaging_results').firstWhere((r) => r['id'] == id)['doctor'] ?? 'غير محدد';
+
     return HealthRecordCard(
       title: imagingType,
       subtitle: date,
@@ -90,49 +76,30 @@ class ImagingResultsTabWidget extends StatelessWidget {
         'تاريخ التصوير': date,
         if (findings.isNotEmpty) 'النتائج (Findings)': findings,
         if (radiologistName.isNotEmpty) 'طبيب الأشعة': radiologistName,
+        'الطبيب المعالج': doctor,
         if (notes.isNotEmpty) 'ملاحظات': notes,
       },
-      onViewFile: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => FileViewerScreen(
-              fileName: imagingType,
-              fileUrl: fileUrl,
-              fileType: isDicom ? 'dicom' : 'pdf',
-            ),
-          ),
-        );
-      },
+      onViewFile: fileUrl.isNotEmpty ? () {
+        context.push('/file_viewer', extra: {
+          'fileName': imagingType,
+          'fileUrl': fileUrl,
+          'fileType': isDicom ? 'dicom' : fileType,
+        });
+      } : null,
       onEdit: () {
-        showDialog(
-          context: context,
-          builder: (context) {
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.9,
-                  ),
-                  child: AddImagingResultScreen(
-                    isEditing: true,
-                    initialData: {
-                      'id': id,
-                      'imagingType': imagingType,
-                      'date': date,
-                      'findings': findings,
-                      'radiologistName': radiologistName,
-                      'notes': notes,
-                    },
-                  ),
-                ),
-              ),
-            );
+        context.push('/add_imaging_result', extra: {
+          'isEditing': true,
+          'initialData': {
+            'id': id,
+            'imagingType': imagingType,
+            'date': date,
+            'findings': findings,
+            'radiologistName': radiologistName,
+            'notes': notes,
+            'fileUrl': fileUrl,
+            'fileType': fileType,
           },
-        );
+        });
       },
       onDelete: () {
         context.read<HealthRecordProvider>().deleteRecord('imaging_results', id);

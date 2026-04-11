@@ -3,6 +3,8 @@ import '../../features/models/biometric_reading_model.dart';
 import '../../features/models/biometric_reading_repository.dart';
 import 'profile_provider.dart';
 import '../utils/app_logger.dart';
+import '../../features/analytics/services/gemini_analytics_service.dart';
+import '../services/notification_service.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -86,6 +88,23 @@ class MeasurementsProvider extends ChangeNotifier {
       await _repository.create(measurement);
       _measurements.add(measurement);
       notifyListeners();
+      
+      // Trigger instant alert if abnormal
+      if (measurement.isAbnormal) {
+        NotificationService.showNotification(
+          id: measurement.id.hashCode,
+          title: 'تنبيه: قراءة غير طبيعية',
+          body: 'تم تسجيل قراءة ${measurement.type} غير مستقرة (${measurement.value}). يرجى المتابعة.',
+          type: 'health_deterioration',
+          extraData: {'measurementId': measurement.id},
+        );
+      }
+
+      // Trigger AI Analysis for new biometric reading
+      final currentProfileId = profileProvider.currentProfile?.id;
+      if (currentProfileId != null) {
+        GeminiAnalyticsService().triggerAnalysis(currentProfileId);
+      }
     } catch (e, stack) {
       AppLogger.error('Failed to add biometric reading', e, stack);  
     }

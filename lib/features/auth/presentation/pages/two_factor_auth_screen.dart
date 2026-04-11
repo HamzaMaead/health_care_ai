@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 
@@ -20,15 +22,21 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
     
     setState(() => _isLoading = true);
     
-    // Mock verification
-    Future.delayed(const Duration(seconds: 2), () {
+    // Connect to DB via AuthProvider (mock implementation for 2FA)
+    context.read<AuthProvider>().verify2FA(_codeController.text).then((success) {
       if (mounted) {
          setState(() => _isLoading = false);
-         ScaffoldMessenger.of(context).showSnackBar(
-           const SnackBar(content: Text('تم التحقق بنجاح. مرحباً بك في التطبيق.')),
-         );
-         // Once verified, proceed to dashboard
-         context.go('/dashboard'); 
+         if (success) {
+           ScaffoldMessenger.of(context).showSnackBar(
+             const SnackBar(content: Text('تم التحقق الأول بنجاح.')),
+           );
+           // Once verified, proceed to Two-Step Verification
+           context.push('/two_step_verification'); 
+         } else {
+           ScaffoldMessenger.of(context).showSnackBar(
+             const SnackBar(content: Text('رمز التحقق غير صحيح.')),
+           );
+         }
       }
     });
   }

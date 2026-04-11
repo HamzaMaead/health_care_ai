@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../pages/export_pdf_screen.dart';
 
@@ -32,10 +33,7 @@ class ShareExportBottomSheet extends StatelessWidget {
             subtitle: const Text('إنشاء تقرير شامل أو مخصص للسجل الصحي'),
             onTap: () {
               Navigator.pop(context); // Close bottom sheet
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ExportPdfScreen()),
-              );
+              context.push('/export_pdf');
             },
           ),
           const Divider(),

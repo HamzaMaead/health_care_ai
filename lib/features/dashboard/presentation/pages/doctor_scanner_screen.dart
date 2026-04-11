@@ -37,31 +37,55 @@ class _DoctorScannerScreenState extends State<DoctorScannerScreen>
     ));
   }
 
+  /// Extracts the raw token from the scanned data.
+  ///
+  /// Handles two formats:
+  ///   1. Full URL: `https://hcai.app/share?token=XYZ`  → extracts `XYZ`
+  ///   2. Raw token: `XYZ`                               → used directly
+  String? _extractToken(String rawValue) {
+    final trimmed = rawValue.trim();
+    // Try to parse as a URL and extract the token query parameter
+    try {
+      final uri = Uri.parse(trimmed);
+      if (uri.queryParameters.containsKey('token')) {
+        final token = uri.queryParameters['token'];
+        if (token != null && token.isNotEmpty) return token;
+      }
+    } catch (_) {
+      // Not a valid URL, fall through
+    }
+    // If not a URL (or URL has no token param), treat the whole value as the token
+    return trimmed.isNotEmpty ? trimmed : null;
+  }
+
   void _onDetect(BarcodeCapture capture) async {
     if (_isScanSuccessful || !mounted) return;
 
     final List<Barcode> barcodes = capture.barcodes;
     if (barcodes.isNotEmpty) {
-      final String? code = barcodes.first.rawValue;
-      if (code != null && code.trim().isNotEmpty) {
+      final String? rawValue = barcodes.first.rawValue;
+      final String? token = rawValue != null ? _extractToken(rawValue) : null;
+
+      if (token != null) {
         setState(() {
           _isScanSuccessful = true;
         });
 
-        // 1. Explicitly stop the camera before navigating to avoid resource contention
-        // (This prevents the "Long monitor contention" log error)
+        // 1. Stop camera before navigating to avoid resource contention
         try {
           await _scannerController.stop();
         } catch (e) {
           AppLogger.error('Failed to stop camera gracefully', e);
         }
 
-        // 2. Navigation with the scanned token as 'extra' (Required by AppRouter)
+        // 2. Navigate using the extracted token as a path parameter
         if (mounted) {
-          context.pushReplacement(
-            '/patient_record_view',
-            extra: {'token': code.trim()},
-          );
+          AppLogger.info('QR token extracted: $token');
+          
+          // Logic: If token starts with 'prof_', it's a direct profile ID (Emergency)
+          // We can handle this by navigating to a dedicated emergency route or 
+          // just passing it to the shared view which will now handle it.
+          context.pushReplacement('/share/$token');
         }
       }
     }

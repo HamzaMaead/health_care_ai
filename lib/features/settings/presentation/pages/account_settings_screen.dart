@@ -1,4 +1,6 @@
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../../../../core/theme/app_theme.dart';
@@ -7,9 +9,12 @@ import '../../../../core/utils/input_validators.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/profile_provider.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/utils/safe_image_provider.dart';
+import '../../../models/profile_model.dart';
 
 class AccountSettingsScreen extends StatefulWidget {
-  const AccountSettingsScreen({super.key});
+  final bool isFirstTime;
+  const AccountSettingsScreen({super.key, this.isFirstTime = false});
 
   @override
   State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
@@ -32,13 +37,31 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   String _selectedGender = 'غير محدد';
   String _selectedBloodType = 'غير محدد';
 
+  final TextEditingController _heightController = TextEditingController();
+  final TextEditingController _weightController = TextEditingController();
+  bool _hasDiabetes = false;
+  bool _hasHypertension = false;
+  bool _hasOtherConditions = false;
+
   File? _profileImage;
   final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
+    if (widget.isFirstTime) {
+      _isEditing = true;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.isFirstTime && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('مرحباً بك! يرجى إكمال ملفك الشخصي للمتابعة.'),
+            backgroundColor: AppTheme.azureBlue,
+            duration: Duration(seconds: 5),
+          ),
+        );
+      }
       final profile = context.read<ProfileProvider>().currentProfile;
       final user = context.read<AuthProvider>().currentUser;
       
@@ -49,6 +72,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             _dobController.text = "${profile.birthDate.year}-${profile.birthDate.month.toString().padLeft(2, '0')}-${profile.birthDate.day.toString().padLeft(2, '0')}";
             _selectedGender = profile.gender;
             _selectedBloodType = profile.bloodType;
+            _heightController.text = profile.height.toString();
+            _weightController.text = profile.weight.toString();
+            _hasDiabetes = profile.hasDiabetes;
+            _hasHypertension = profile.hasHypertension;
+            _hasOtherConditions = profile.hasOtherConditions;
+            _nationalIdController.text = profile.nationalId;
+            _addressController.text = profile.address;
+            _emgNameController.text = profile.emergencyName;
+            _emgPhoneController.text = profile.emergencyPhone;
           }
           if (user != null) {
             _emailController.text = user.email;
@@ -101,18 +133,83 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     _addressController.dispose();
     _emgNameController.dispose();
     _emgPhoneController.dispose();
+    _heightController.dispose();
+    _weightController.dispose();
     super.dispose();
   }
 
-  void _toggleEdit() {
-    setState(() {
-      if (_isEditing) {
-        if (!_formKey.currentState!.validate()) return;
-        // Save action
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم حفظ تغييرات الحساب بنجاح')),
+  void _toggleEdit() async {
+    if (_isEditing) {
+      if (!_formKey.currentState!.validate()) return;
+      
+      final profileProvider = context.read<ProfileProvider>();
+      final profile = profileProvider.currentProfile;
+      
+      if (profile != null) {
+        // Handle profile image upload if changed
+        String? photoUrl = profile.photoUrl;
+        if (_profileImage != null) {
+          final success = await profileProvider.updateProfilePhoto(profile.id, _profileImage!);
+          if (success) {
+            photoUrl = profileProvider.currentProfile?.photoUrl;
+          } else {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('فشل رفع الصورة الشخصية')),
+              );
+            }
+          }
+        }
+
+        final updatedProfile = ProfileModel(
+          id: profile.id,
+          userId: profile.userId,
+          name: _nameController.text,
+          relationship: profile.relationship,
+          isMain: profile.isMain,
+          gender: _selectedGender,
+          birthDate: DateTime.tryParse(_dobController.text) ?? profile.birthDate,
+          height: double.tryParse(_heightController.text) ?? profile.height,
+          weight: double.tryParse(_weightController.text) ?? profile.weight,
+          bloodType: _selectedBloodType,
+          hasDiabetes: _hasDiabetes,
+          hasHypertension: _hasHypertension,
+          hasOtherConditions: _hasOtherConditions,
+          nationalId: _nationalIdController.text,
+          address: _addressController.text,
+          emergencyName: _emgNameController.text,
+          emergencyPhone: _emgPhoneController.text,
+          photoUrl: photoUrl,
         );
+
+        try {
+          await profileProvider.updateProfile(updatedProfile);
+          
+          // Mark as complete in UserModel/Firestore if this was the first-time flow
+          if (widget.isFirstTime) {
+            await context.read<AuthProvider>().setProfileComplete();
+          }
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('تم حفظ تغييرات الحساب بنجاح')),
+            );
+            if (widget.isFirstTime) {
+              context.go('/');
+            }
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('فشل الحفظ: $e')),
+            );
+          }
+          return; // Stay in editing mode if failed
+        }
       }
+    }
+    
+    setState(() {
       _isEditing = !_isEditing;
     });
   }
@@ -120,24 +217,99 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   void _confirmDeleteAccount() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('حذف الحساب', style: TextStyle(color: AppTheme.softCrimson)),
         content: const Text('هل أنت متأكد أنك تريد حذف حسابك نهائياً؟ لا يمكن التراجع عن هذا الإجراء.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.softCrimson),
-            onPressed: () {
-              Navigator.pop(context);
-              // Handle deletion logic
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('تم حذف الحساب بنجاح')),
-              );
+            onPressed: () async {
+              Navigator.pop(dialogContext); // Close dialog
+              _performDelete();
             },
             child: const Text('حذف الحساب'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _performDelete({String? password}) async {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('جاري حذف الحساب...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+
+    try {
+      final authProvider = context.read<AuthProvider>();
+      final success = await authProvider.deleteAccount(password: password);
+      
+      if (mounted) {
+        if (success) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم حذف الحساب بنجاح')),
+          );
+          context.go('/welcome');
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('فشل حذف الحساب. يرجى المحاولة لاحقاً.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (e is FirebaseAuthException && e.code == 'requires-recent-login') {
+        if (mounted) _showReauthDialog();
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('حدث خطأ: ${e.toString()}')),
+          );
+        }
+      }
+    }
+  }
+
+  void _showReauthDialog() {
+    final passwordController = TextEditingController();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد الهوية'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('لحماية حسابك، يرجى إدخال كلمة المرور للمتابعة في عملية الحذف.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'كلمة المرور',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              final pwd = passwordController.text.trim();
+              if (pwd.isNotEmpty) {
+                Navigator.pop(ctx);
+                _performDelete(password: pwd);
+              }
+            },
+            child: const Text('تأكيد والحذف'),
           ),
         ],
       ),
@@ -163,8 +335,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   CircleAvatar(
                     radius: 50,
                     backgroundColor: AppTheme.azureBlue.withValues(alpha: 0.1),
-                    backgroundImage: _profileImage != null ? FileImage(_profileImage!) : null,
-                    child: _profileImage == null ? const Icon(Icons.person, size: 60, color: AppTheme.azureBlue) : null,
+                    backgroundImage: _profileImage != null
+                        ? FileImage(_profileImage!)
+                        : SafeImage.avatarImage(context.read<ProfileProvider>().currentProfile?.photoUrl),
+                    child: (_profileImage == null && SafeImage.avatarImage(context.read<ProfileProvider>().currentProfile?.photoUrl) == null)
+                        ? const Icon(Icons.person, size: 60, color: AppTheme.azureBlue)
+                        : null,
                   ),
                   if (_isEditing)
                     CircleAvatar(
@@ -187,8 +363,30 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             _buildTextField('الرقم الوطني', _nationalIdController, Icons.badge),
             _buildTextField('العنوان', _addressController, Icons.location_on),
             _buildDropdown('فصيلة الدم', _selectedBloodType, ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'غير محدد'], Icons.bloodtype, (val) => setState(() => _selectedBloodType = val!)),
-            _buildTextField('جهة اتصال الطوارئ (الاسم)', _emgNameController, Icons.contact_emergency),
-            _buildTextField('جهة اتصال الطوارئ (رقم الهاتف)', _emgPhoneController, Icons.phone, isPhone: true),
+            
+            const Divider(height: 32),
+            Align(alignment: Alignment.centerRight, child: Text('البيانات الحيوية', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 18))),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(child: _buildTextField('الطول (سم)', _heightController, Icons.height, isNumber: true)),
+                const SizedBox(width: 16),
+                Expanded(child: _buildTextField('الوزن (كجم)', _weightController, Icons.monitor_weight_outlined, isNumber: true)),
+              ],
+            ),
+
+            const Divider(height: 32),
+            Align(alignment: Alignment.centerRight, child: Text('الحالة الصحية', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 18))),
+            const SizedBox(height: 12),
+            _buildSwitchTile('يعاني من السكري', _hasDiabetes, (val) => setState(() => _hasDiabetes = val)),
+            _buildSwitchTile('يعاني من ضغط الدم', _hasHypertension, (val) => setState(() => _hasHypertension = val)),
+            _buildSwitchTile('حالات صحية أخرى', _hasOtherConditions, (val) => setState(() => _hasOtherConditions = val)),
+
+            const Divider(height: 32),
+            Align(alignment: Alignment.centerRight, child: Text('جهة اتصال الطوارئ', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 18))),
+            const SizedBox(height: 16),
+            _buildTextField('اسم جهة الاتصال', _emgNameController, Icons.contact_emergency),
+            _buildTextField('رقم هاتف الطوارئ', _emgPhoneController, Icons.phone, isPhone: true),
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
@@ -224,13 +422,16 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     IconData icon, {
     bool isEmail = false,
     bool isPhone = false,
+    bool isNumber = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: TextFormField(
         controller: controller,
         enabled: _isEditing,
-        keyboardType: isEmail ? TextInputType.emailAddress : (isPhone ? TextInputType.phone : TextInputType.text),
+        keyboardType: isEmail 
+            ? TextInputType.emailAddress 
+            : (isPhone ? TextInputType.phone : (isNumber ? TextInputType.number : TextInputType.text)),
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, color: AppTheme.subtitleColor),
@@ -250,6 +451,16 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           return InputValidators.validateRequired(val, label);
         },
       ),
+    );
+  }
+
+  Widget _buildSwitchTile(String label, bool value, ValueChanged<bool> onChanged) {
+    return SwitchListTile(
+      title: Text(label, style: const TextStyle(fontSize: 16)),
+      value: value,
+      onChanged: _isEditing ? onChanged : null,
+      activeColor: AppTheme.azureBlue,
+      contentPadding: EdgeInsets.zero,
     );
   }
 

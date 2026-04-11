@@ -2,33 +2,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:intl/intl.dart';
 import 'package:health_care_ai/features/models/biometric_reading_model.dart';
-import 'package:pdf/widgets.dart'
-    as pw
-    show
-        Border,
-        BorderRadius,
-        BoxDecoration,
-        Center,
-        Column,
-        Container,
-        Context,
-        CrossAxisAlignment,
-        Document,
-        EdgeInsets,
-        FontWeight,
-        Header,
-        Image,
-        MainAxisAlignment,
-        MemoryImage,
-        MultiPage,
-        Radius,
-        Row,
-        SizedBox,
-        Text,
-        TextDirection,
-        TextStyle,
-        ThemeData;
+import 'package:health_care_ai/features/models/profile_model.dart';
 
 class AiReportPdfPreviewScreen extends StatelessWidget {
   final Map<String, dynamic> extraData;
@@ -57,6 +34,15 @@ class AiReportPdfPreviewScreen extends StatelessWidget {
 
     final Uint8List? bpBytes = extraData['bpBytes'];
     final Uint8List? sugarBytes = extraData['sugarBytes'];
+    
+    // Comprehensive Patient Data
+    final ProfileModel? profile = extraData['profile'];
+    final List<Map<String, dynamic>> diagnoses = extraData['diagnoses'] ?? [];
+    final List<Map<String, dynamic>> medications = extraData['medications'] ?? [];
+    final List<Map<String, dynamic>> vaccinations = extraData['vaccinations'] ?? [];
+    final List<Map<String, dynamic>> allergies = extraData['allergies'] ?? [];
+    final List<Map<String, dynamic>> surgeries = extraData['surgeries'] ?? [];
+    final List<Map<String, dynamic>> visits = extraData['visits'] ?? [];
 
     // Calculating the averages again to render text
     final List<BiometricReadingModel> allMeasurements =
@@ -80,7 +66,7 @@ class AiReportPdfPreviewScreen extends StatelessWidget {
 
     final filtered =
         allMeasurements.where((m) {
-          final mDate = m['timestamp'] as DateTime;
+          final mDate = m.timestamp;
           if (mDate.isBefore(startDate)) return false;
           if (measurementType != 'الكل') {
             if (m.type != measurementType) return false;
@@ -148,26 +134,74 @@ class AiReportPdfPreviewScreen extends StatelessWidget {
             ),
             pw.SizedBox(height: 10),
 
-            // Patient generic info (placeholder, could integrate ProfileProvider if available)
+            // Real Patient Demographics Row
             pw.Container(
               padding: const pw.EdgeInsets.all(12),
+              margin: const pw.EdgeInsets.only(bottom: 20),
               decoration: pw.BoxDecoration(
                 color: PdfColors.blue50,
                 borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+                border: pw.Border.all(color: PdfColors.blue200),
               ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              child: pw.Column(
                 children: [
-                  pw.Text(
-                    'معلومات المريض:',
-                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      _infoText('اسم المريض:', profile?.name ?? 'غير متوفر', fontBold),
+                      _infoText('تاريخ الميلاد:', profile != null ? DateFormat('yyyy-MM-dd').format(profile.birthDate) : 'غير متوفر', fontBold),
+                      _infoText('الجنس:', profile?.gender ?? 'غير متوفر', fontBold),
+                    ],
                   ),
-                  pw.Text(
-                    'الاسم: --     |     العمر: --     |     الجنس: --',
-                  ), // Mock since Profile isn't explicitly requested to be bound, but needed per requirements.
+                  pw.SizedBox(height: 8),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      _infoText('فصيلة الدم:', profile?.bloodType ?? 'غير متوفر', fontBold),
+                      _infoText('الطول:', profile != null ? '${profile.height} سم' : '--', fontBold),
+                      _infoText('الوزن:', profile != null ? '${profile.weight} كجم' : '--', fontBold),
+                    ],
+                  ),
                 ],
               ),
             ),
+
+            // Clinical Summary Sections
+            if (diagnoses.isNotEmpty) ...[
+              _sectionHeader('التشخيصات الطبية', fontBold),
+              _buildTable(['التشخيص', 'التاريخ', 'الحالة'], diagnoses.map((d) => [d['title'], d['subtitle'], d['status']]).toList()),
+              pw.SizedBox(height: 15),
+            ],
+
+            if (medications.isNotEmpty) ...[
+              _sectionHeader('الأدوية الحالية', fontBold),
+              _buildTable(['الدواء', 'الجرعة', 'التكرار'], medications.map((m) => [m['title'], m['dosage'], m['frequency']]).toList()),
+              pw.SizedBox(height: 15),
+            ],
+
+            if (vaccinations.isNotEmpty) ...[
+              _sectionHeader('التطعيمات', fontBold),
+              _buildTable(['التطعيم', 'التاريخ', 'رقم التشغيلة'], vaccinations.map((v) => [v['title'], v['subtitle'], v['lotNumber']]).toList()),
+              pw.SizedBox(height: 15),
+            ],
+
+            if (allergies.isNotEmpty) ...[
+              _sectionHeader('الحساسية', fontBold),
+              _buildTable(['المادة المسببة', 'النوع', 'الشدة'], allergies.map((a) => [a['title'], a['type'], a['severity']]).toList()),
+              pw.SizedBox(height: 15),
+            ],
+
+            if (surgeries.isNotEmpty) ...[
+              _sectionHeader('العمليات الجراحية', fontBold),
+              _buildTable(['الإجراء', 'التاريخ', 'المستشفى'], surgeries.map((s) => [s['title'], s['subtitle'], s['hospital']]).toList()),
+              pw.SizedBox(height: 15),
+            ],
+
+            if (visits.isNotEmpty) ...[
+              _sectionHeader('سجل الزيارات', fontBold),
+              _buildTable(['سبب الزيارة', 'التاريخ', 'الطبيب'], visits.map((v) => [v['title'], v['subtitle'], v['doctorName']]).toList()),
+              pw.SizedBox(height: 20),
+            ],
             pw.SizedBox(height: 20),
 
             pw.Text(
@@ -291,6 +325,43 @@ class AiReportPdfPreviewScreen extends StatelessWidget {
     );
 
     return pdf.save();
+  }
+
+  pw.Widget _infoText(String label, String value, pw.Font fontBold) {
+    return pw.RichText(
+      text: pw.TextSpan(
+        children: [
+          pw.TextSpan(text: '$label ', style: pw.TextStyle(font: fontBold, fontWeight: pw.FontWeight.bold, fontSize: 10)),
+          pw.TextSpan(text: value, style: const pw.TextStyle(fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _sectionHeader(String title, pw.Font fontBold) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 5, top: 10),
+      child: pw.Text(
+        title,
+        style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, font: fontBold, color: PdfColors.blue800),
+      ),
+    );
+  }
+
+  pw.Widget _buildTable(List<String> headers, List<List<dynamic>> data) {
+    return pw.TableHelper.fromTextArray(
+      headers: headers,
+      data: data,
+      headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.white),
+      headerDecoration: const pw.BoxDecoration(color: PdfColors.blue700),
+      cellHeight: 25,
+      cellAlignments: {
+        0: pw.Alignment.centerRight,
+        1: pw.Alignment.centerRight,
+        2: pw.Alignment.centerRight,
+      },
+      cellStyle: const pw.TextStyle(fontSize: 10),
+    );
   }
 
   @override

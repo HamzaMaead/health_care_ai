@@ -9,6 +9,7 @@ class AllergyModel {
   final String symptoms;
   final DateTime date;
   final String treatment;
+  final String doctor;
   final String notes;
 
   AllergyModel({
@@ -20,6 +21,7 @@ class AllergyModel {
     required this.symptoms,
     required this.date,
     required this.treatment,
+    required this.doctor,
     required this.notes,
   });
 
@@ -32,6 +34,7 @@ class AllergyModel {
       'severity': severity,
       'symptoms': symptoms,
       'treatment': treatment,
+      'doctor': doctor,
       'notes': notes,
     };
   }
@@ -47,6 +50,7 @@ class AllergyModel {
         severity: map['severity'] ?? '',
         symptoms: map['symptoms'] ?? '',
         treatment: map['treatment'] ?? '',
+        doctor: map['doctor'] ?? 'غير محدد',
         notes: map['notes'] ?? '',
       );
     } catch (e) {
@@ -59,6 +63,7 @@ class AllergyModel {
         severity: '',
         symptoms: '',
         treatment: '',
+        doctor: 'غير محدد',
         notes: '',
       );
     }

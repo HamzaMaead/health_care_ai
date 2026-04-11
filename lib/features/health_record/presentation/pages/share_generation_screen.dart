@@ -7,6 +7,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/widgets/medical_card.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/profile_provider.dart';
 import '../../../../core/services/sharing_service.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../models/shared_session_model.dart';
@@ -17,7 +18,7 @@ import '../../../models/shared_session_model.dart';
 ///   • selectedModules: List<String>   — what the patient permitted
 ///   • expiresAt: DateTime             — exact moment access ends
 ///
-/// Calls SharingService.createShareSession() → gets a SharedSessionModel back.
+/// Calls SharingService.createSharingSession() → gets a SharedSessionModel back.
 /// Encodes the token into a QR code.
 /// Saves to Firestore `shared_sessions/{id}`.
 class ShareGenerationScreen extends StatefulWidget {
@@ -63,18 +64,22 @@ class _ShareGenerationScreenState extends State<ShareGenerationScreen> {
     });
 
     try {
-      final patientId =
-          context.read<AuthProvider>().currentUser?.id;
+      final auth = context.read<AuthProvider>();
+      final patientId = auth.currentUser?.id;
+      
+      // CRITICAL: Use the Profile ID if available, as health records are tied to profiles.
+      // This ensures we resolve the correct clinical data.
+      final profileId = context.read<ProfileProvider>().currentProfile?.id ?? patientId;
 
       if (patientId == null) {
         setState(() => _error = 'يجب تسجيل الدخول أولاً');
         return;
       }
 
-      final session = await SharingService().createShareSession(
-        patientId: patientId,
+      final session = await SharingService().createSharingSession(
+        patientId: profileId ?? '',
         selectedModules: widget.selectedModules,
-        expiresAt: widget.expiresAt,
+        expiresAt: widget.expiresAt.toUtc(), // ALWAYS STORE AS UTC
         shareType: widget.expiresAt.difference(DateTime.now()).inHours <= 12
             ? ShareType.consultation
             : ShareType.profile,

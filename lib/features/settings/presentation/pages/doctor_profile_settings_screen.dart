@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
@@ -8,6 +9,7 @@ import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/user_repository.dart';
 
@@ -111,7 +113,7 @@ class _DoctorProfileSettingsScreenState
       if (currentUser == null) throw Exception('المستخدم غير موجود في الجلسة');
 
       // Build updated UserModel with new doctor fields — no DoctorProfile created
-      final updatedUser = currentUser.copyWith(
+      UserModel updatedUser = currentUser.copyWith(
         name: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         specialization: _specializationController.text.trim(),
@@ -124,6 +126,28 @@ class _DoctorProfileSettingsScreenState
         contactLinks: _contactLinksController.text.trim(),
         updatedAt: DateTime.now(),
       );
+
+      // Handle profile image upload if changed
+      if (_profileImage != null) {
+        final success = await authProvider.updateUserPhoto(_profileImage!);
+        if (!success) {
+          throw Exception('فشل رفع الصورة الشخصية');
+        }
+        // Use the freshly updated user from provider which now has the new photoUrl
+        updatedUser = authProvider.currentUser!.copyWith(
+          name: _nameController.text.trim(),
+          phone: _phoneController.text.trim(),
+          specialization: _specializationController.text.trim(),
+          licenseNumber: _licenseController.text.trim(),
+          workplace: _workplaceController.text.trim(),
+          experienceYears: int.tryParse(_experienceController.text.trim()),
+          workAddress: _addressController.text.trim(),
+          workingHours: _workingHoursController.text.trim(),
+          bio: _bioController.text.trim(),
+          contactLinks: _contactLinksController.text.trim(),
+          updatedAt: DateTime.now(),
+        );
+      }
 
       // Write to Firestore users/ collection
       await _userRepository.updateUser(updatedUser);
@@ -154,7 +178,7 @@ class _DoctorProfileSettingsScreenState
   void _confirmDeleteAccount() {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('حذف الحساب',
             style: TextStyle(color: AppTheme.softCrimson)),
         content: const Text(
@@ -162,7 +186,7 @@ class _DoctorProfileSettingsScreenState
             'هذا الإجراء سيؤدي إلى مسح جميع بياناتك من Firebase.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('إلغاء', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
@@ -170,20 +194,84 @@ class _DoctorProfileSettingsScreenState
                 backgroundColor: AppTheme.softCrimson,
                 foregroundColor: Colors.white),
             onPressed: () async {
-              Navigator.pop(ctx);
-              final success =
-                  await context.read<AuthProvider>().deleteAccount();
-              if (mounted) {
-                if (success) {
-                  context.go('/welcome');
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('فشل حذف الحساب')),
-                  );
-                }
-              }
+              Navigator.pop(dialogCtx);
+              _performDelete();
             },
             child: const Text('حذف الحساب'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _performDelete({String? password}) async {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('جاري حذف الحساب...')),
+      );
+    }
+
+    try {
+      final success = await context.read<AuthProvider>().deleteAccount(password: password);
+      
+      if (mounted) {
+        if (success) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم حذف الحساب بنجاح')),
+          );
+          context.go('/welcome');
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('فشل حذف الحساب. يرجى المحاولة لاحقاً.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (e is FirebaseAuthException && e.code == 'requires-recent-login') {
+        if (mounted) _showReauthDialog();
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('حدث خطأ: ${e.toString()}')),
+          );
+        }
+      }
+    }
+  }
+
+  void _showReauthDialog() {
+    final passwordController = TextEditingController();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد الهوية'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('لحماية حسابك، يرجى إدخال كلمة المرور للمتابعة في عملية الحذف.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'كلمة المرور',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              final pwd = passwordController.text.trim();
+              if (pwd.isNotEmpty) {
+                Navigator.pop(ctx);
+                _performDelete(password: pwd);
+              }
+            },
+            child: const Text('تأكيد والحذف'),
           ),
         ],
       ),
@@ -245,10 +333,8 @@ class _DoctorProfileSettingsScreenState
                           AppTheme.emeraldGreen.withValues(alpha: 0.1),
                       backgroundImage: _profileImage != null
                           ? FileImage(_profileImage!)
-                          : (user?.photoUrl != null
-                              ? NetworkImage(user!.photoUrl!) as ImageProvider
-                              : null),
-                      child: (_profileImage == null && user?.photoUrl == null)
+                          : SafeImage.avatarImage(user?.photoUrl),
+                      child: (_profileImage == null && SafeImage.avatarImage(user?.photoUrl) == null)
                           ? const Icon(Icons.medical_services,
                               size: 50, color: AppTheme.emeraldGreen)
                           : null,

@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/chat_provider.dart';
 import '../../../../core/utils/app_logger.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../models/user_model.dart';
 import '../../../models/message_model.dart';
 import '../../../models/message_repository.dart';
@@ -123,20 +125,57 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _scrollToBottom({bool animate = true}) {
+    // With reverse: true, the "bottom" is offset 0.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         if (animate) {
           _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent,
+            0,
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeOut,
           );
         } else {
-          _scrollController
-              .jumpTo(_scrollController.position.maxScrollExtent);
+          _scrollController.jumpTo(0);
         }
       }
     });
+  }
+
+  void _confirmClearChat() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف كافة الرسائل'),
+        content: const Text('هل أنت متأكد من رغبتك في حذف كافة الرسائل في هذه المحادثة نهائياً؟ لا يمكن التراجع عن هذا الإجراء.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('تراجع', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.softCrimson),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                await context.read<ChatProvider>().clearFullChatHistory(widget.session.id);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('✅ تم مسح المحادثة بنجاح')),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('❌ فشل مسح المحادثة')),
+                  );
+                }
+              }
+            },
+            child: const Text('حذف الكل', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -154,10 +193,8 @@ class _ChatScreenState extends State<ChatScreen> {
               radius: 18,
               backgroundColor:
                   AppTheme.emeraldGreen.withValues(alpha: 0.15),
-              backgroundImage: widget.otherUser.photoUrl != null
-                  ? NetworkImage(widget.otherUser.photoUrl!)
-                  : null,
-              child: widget.otherUser.photoUrl == null
+              backgroundImage: SafeImage.avatarImage(widget.otherUser.photoUrl),
+              child: widget.otherUser.photoUrl == null || SafeImage.avatarImage(widget.otherUser.photoUrl) == null
                   ? Icon(
                       widget.otherUser.isDoctor
                           ? Icons.medical_services
@@ -191,6 +228,11 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep_outlined, color: AppTheme.softCrimson),
+            tooltip: 'حذف المحادثة',
+            onPressed: () => _confirmClearChat(),
+          ),
           IconButton(
             icon: const Icon(Icons.videocam_outlined),
             tooltip: 'مكالمة فيديو (قريباً)',
@@ -270,6 +312,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                 return ListView.builder(
                   controller: _scrollController,
+                  reverse: true, // Standard for chat: newest at bottom
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 16),
                   itemCount: messages.length,
@@ -277,10 +320,12 @@ class _ChatScreenState extends State<ChatScreen> {
                     final msg = messages[index];
                     final isMe = msg.senderId == myId;
 
-                    // Show date separator between days
-                    final showDate = index == 0 ||
-                        !_isSameDay(
-                            messages[index - 1].timestamp, msg.timestamp);
+                    // With reverse: true, index 0 is at the bottom (newest).
+                    // We show date separators if the message is the first of its day
+                    // compared to the message ABOVE it (which is index + 1, older).
+                    final bool isOldest = index == messages.length - 1;
+                    final bool showDate = isOldest || 
+                        !_isSameDay(messages[index + 1].timestamp, msg.timestamp);
 
                     return Column(
                       children: [
@@ -349,6 +394,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         )
                       : FloatingActionButton.small(
+                          heroTag: 'chat_send_fab',
                           onPressed: _sendMessage,
                           backgroundColor: AppTheme.emeraldGreen,
                           elevation: 1,

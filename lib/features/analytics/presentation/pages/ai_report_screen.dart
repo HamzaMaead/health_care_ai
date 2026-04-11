@@ -10,6 +10,8 @@ import 'dart:typed_data';
 import 'package:flutter/rendering.dart';
 import '../../providers/ai_report_provider.dart';
 import '../../../../core/providers/measurements_provider.dart';
+import '../../../../core/providers/health_record_provider.dart';
+import '../../../../core/providers/profile_provider.dart';
 import 'package:health_care_ai/features/models/biometric_reading_model.dart';
 
 class AiReportScreen extends StatefulWidget {
@@ -44,9 +46,10 @@ class _AiReportScreenState extends State<AiReportScreen> {
       appBar: const MainAppBar(
         title: 'التقرير التحليلي الشامل',
       ),
-      body: Consumer2<AiReportProvider, MeasurementsProvider>(
-        builder: (context, aiProvider, measurementsProvider, child) {
+      body: Consumer3<AiReportProvider, MeasurementsProvider, HealthRecordProvider>(
+        builder: (context, aiProvider, measurementsProvider, healthProvider, child) {
           final allMeasurements = measurementsProvider.allMeasurements;
+          final profile = context.read<ProfileProvider>().currentProfile;
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16.0),
             child: Column(
@@ -91,7 +94,14 @@ class _AiReportScreenState extends State<AiReportScreen> {
                         'aiNotes': aiProvider.aiNotes,
                         'timeRange': _selectedTimeRange,
                         'measurementType': _selectedMeasurementType,
-                        'allMeasurements': allMeasurements, // pass if averages need calculating again
+                        'allMeasurements': allMeasurements,
+                        'profile': profile,
+                        'diagnoses': healthProvider.getRecords('diagnoses'),
+                        'medications': healthProvider.getRecords('medications'),
+                        'vaccinations': healthProvider.getRecords('vaccinations'),
+                        'allergies': healthProvider.getRecords('allergies'),
+                        'surgeries': healthProvider.getRecords('surgeries'),
+                        'visits': healthProvider.getRecords('visits'),
                       });
                     }
                   },

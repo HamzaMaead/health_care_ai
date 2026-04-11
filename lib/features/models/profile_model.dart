@@ -1,11 +1,10 @@
 
-
 class ProfileModel {
   final String id;
   final String userId;
-  final String name; // New field
-  final String relationship; // New field
-  final bool isMain; // New field
+  final String name; 
+  final String relationship; 
+  final bool isMain; 
   final String gender;
   final DateTime birthDate;
   final double height;
@@ -14,6 +13,11 @@ class ProfileModel {
   final bool hasDiabetes;
   final bool hasHypertension;
   final bool hasOtherConditions;
+  final String nationalId;
+  final String address;
+  final String emergencyName;
+  final String emergencyPhone;
+  final String? photoUrl; // Added photoUrl
 
   ProfileModel({
     required this.id,
@@ -29,6 +33,11 @@ class ProfileModel {
     required this.hasDiabetes,
     required this.hasHypertension,
     required this.hasOtherConditions,
+    this.nationalId = '',
+    this.address = '',
+    this.emergencyName = '',
+    this.emergencyPhone = '',
+    this.photoUrl,
   });
 
   Map<String, dynamic> toMap() {
@@ -45,6 +54,11 @@ class ProfileModel {
       'hasDiabetes': hasDiabetes,
       'hasHypertension': hasHypertension,
       'hasOtherConditions': hasOtherConditions,
+      'nationalId': nationalId,
+      'address': address,
+      'emergencyName': emergencyName,
+      'emergencyPhone': emergencyPhone,
+      'photoUrl': photoUrl,
     };
   }
 
@@ -64,9 +78,16 @@ class ProfileModel {
         hasDiabetes: map['hasDiabetes'] == true || map['hasDiabetes'] == 'true',
         hasHypertension: map['hasHypertension'] == true || map['hasHypertension'] == 'true',
         hasOtherConditions: map['hasOtherConditions'] == true || map['hasOtherConditions'] == 'true',
+        nationalId: map['nationalId'] ?? '',
+        address: map['address'] ?? '',
+        emergencyName: map['emergencyName'] ?? '',
+        emergencyPhone: map['emergencyPhone'] ?? '',
+        // Clean local paths that might have leaked into Firestore
+        photoUrl: (map['photoUrl'] != null && map['photoUrl'].toString().startsWith('http')) 
+            ? map['photoUrl'] 
+            : null,
       );
     } catch (e) {
-      // In case decryption fails (key changed, manipulated data), provide a safe fallback empty model avoiding UI crashes
       return ProfileModel(
         id: id,
         userId: map['userId'] ?? '',
@@ -81,7 +102,52 @@ class ProfileModel {
         hasDiabetes: false,
         hasHypertension: false,
         hasOtherConditions: false,
+        nationalId: '',
+        address: '',
+        emergencyName: '',
+        emergencyPhone: '',
+        photoUrl: null,
       );
     }
+  }
+
+  ProfileModel copyWith({
+    String? name,
+    String? relationship,
+    bool? isMain,
+    String? gender,
+    DateTime? birthDate,
+    double? height,
+    double? weight,
+    String? bloodType,
+    bool? hasDiabetes,
+    bool? hasHypertension,
+    bool? hasOtherConditions,
+    String? nationalId,
+    String? address,
+    String? emergencyName,
+    String? emergencyPhone,
+    String? photoUrl,
+  }) {
+    return ProfileModel(
+      id: id,
+      userId: userId,
+      name: name ?? this.name,
+      relationship: relationship ?? this.relationship,
+      isMain: isMain ?? this.isMain,
+      gender: gender ?? this.gender,
+      birthDate: birthDate ?? this.birthDate,
+      height: height ?? this.height,
+      weight: weight ?? this.weight,
+      bloodType: bloodType ?? this.bloodType,
+      hasDiabetes: hasDiabetes ?? this.hasDiabetes,
+      hasHypertension: hasHypertension ?? this.hasHypertension,
+      hasOtherConditions: hasOtherConditions ?? this.hasOtherConditions,
+      nationalId: nationalId ?? this.nationalId,
+      address: address ?? this.address,
+      emergencyName: emergencyName ?? this.emergencyName,
+      emergencyPhone: emergencyPhone ?? this.emergencyPhone,
+      photoUrl: photoUrl ?? this.photoUrl,
+    );
   }
 }

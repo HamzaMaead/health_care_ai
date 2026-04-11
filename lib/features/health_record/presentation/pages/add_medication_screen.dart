@@ -3,8 +3,13 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
+import '../../../../core/utils/app_logger.dart';
+import '../../../../core/widgets/searchable_dropdown.dart';
 import '../../../models/medication_model.dart';
 import '../../../models/medication_repository.dart';
+import '../../../models/user_repository.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../models/user_model.dart';
 
 
 class AddMedicationScreen extends StatefulWidget {
@@ -29,30 +34,76 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
   final _doctorController = TextEditingController();
   final _notesController = TextEditingController();
 
-  String _selectedFrequency = 'مرة يومياً';
+  String _selectedFrequency = 'يومياً';
+  String _selectedType = 'أقراص';
+  String _selectedStatus = 'نشط';
   DateTime? _startDate;
   DateTime? _endDate;
 
-  final List<String> _frequencies = [
-    'مرة يومياً',
-    'مرتين يومياً',
-    'ثلاث مرات يومياً',
-    'عند اللزوم',
-    'أسبوعياً',
-  ];
+  List<String> _frequencies = ['يومياً'];
+  List<String> _doctorNames = [];
+  List<String> _medicationNames = [];
+  List<String> _medicationTypes = [];
+  final List<String> _statusesList = ['نشط', 'مكتمل', 'متوقف مؤقتاً'];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
+  final _userRepo = UserRepository();
 
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _nameController.text = widget.initialData!['title'] ?? '';
-      _dosageController.text = widget.initialData!['dosage'] ?? widget.initialData!['type'] ?? '';
-      _doctorController.text = widget.initialData!['doctor'] ?? '';
+      _nameController.text = widget.initialData!['name'] ?? widget.initialData!['title'] ?? '';
+      _dosageController.text = widget.initialData!['dosage'] ?? '';
+      _doctorController.text = widget.initialData!['doctorName'] ?? widget.initialData!['doctor'] ?? '';
       _notesController.text = widget.initialData!['notes'] ?? '';
+      _selectedType = widget.initialData!['type'] ?? 'أقراص';
+      _selectedFrequency = widget.initialData!['frequency'] ?? 'يومياً';
+      _selectedStatus = widget.initialData!['status'] ?? 'نشط';
+      
+      if (widget.initialData!['startDate'] != null) {
+        _startDate = DateTime.tryParse(widget.initialData!['startDate']);
+      }
+      if (widget.initialData!['endDate'] != null) {
+        _endDate = DateTime.tryParse(widget.initialData!['endDate']);
+      }
+    }
+  }
 
-      final initFrequency = widget.initialData!['frequency'];
-      if (initFrequency != null && _frequencies.contains(initFrequency)) {
-        _selectedFrequency = initFrequency;
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getFrequencies(),
+        _refRepo.getMedicationNames(),
+        _refRepo.getMedicationTypes(),
+        _userRepo.getDoctors(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _frequencies = results[0] as List<String>;
+          _medicationNames = results[1] as List<String>;
+          _medicationTypes = results[2] as List<String>;
+          _doctorNames = (results[3] as List<UserModel>)
+              .map((u) => u.name.isNotEmpty ? u.name : 'د. ${u.id.substring(0, 5)}')
+              .toList();
+          
+          if (!_frequencies.contains(_selectedFrequency)) {
+            _selectedFrequency = _frequencies.isNotEmpty ? _frequencies.first : 'يومياً';
+          }
+          if (!_medicationTypes.contains(_selectedType)) {
+            _selectedType = _medicationTypes.isNotEmpty ? _medicationTypes.first : 'أقراص';
+          }
+          
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data', e);
+      if (mounted) {
+        setState(() => _isDataLoading = false);
       }
     }
   }
@@ -91,7 +142,9 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
         title: Text(widget.isEditing ? 'تعديل دواء' : 'إضافة دواء جديد'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -100,15 +153,31 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
             children: [
               _buildSectionTitle('المعلومات الأساسية'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الدواء',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.medication),
-                ),
+              
+              const Text('اسم الدواء', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              SearchableDropdown(
+                hintText: 'ابحث عن الدواء أو أدخله يدوياً',
+                value: _nameController.text.isEmpty ? null : _nameController.text,
+                items: _medicationNames,
+                itemAsString: (val) => val,
+                allowAdd: true,
+                onChanged: (val) => setState(() => _nameController.text = val ?? ''),
                 validator: (val) => InputValidators.validateRequired(val, 'اسم الدواء'),
               ),
+              
+              const SizedBox(height: 16),
+              const Text('نوع الدواء', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              SearchableDropdown(
+                hintText: 'اختر نوع الدواء',
+                value: _selectedType,
+                items: _medicationTypes,
+                itemAsString: (val) => val,
+                allowAdd: true,
+                onChanged: (val) => setState(() => _selectedType = val ?? 'أقراص'),
+              ),
+
               const SizedBox(height: 16),
               TextFormField(
                 controller: _dosageController,
@@ -119,11 +188,13 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
                 ),
                 validator: (val) => InputValidators.validateRequired(val, 'الجرعة'),
               ),
+              
               const SizedBox(height: 16),
+              const Text('تكرار الاستخدام', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
-                value: _selectedFrequency,
+                value: _frequencies.contains(_selectedFrequency) ? _selectedFrequency : null,
                 decoration: const InputDecoration(
-                  labelText: 'التكرار',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.repeat),
                 ),
@@ -139,8 +210,30 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
                   });
                 },
               ),
+              const SizedBox(height: 16),
+              const Text('حالة الدواء', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _statusesList.contains(_selectedStatus) ? _selectedStatus : null,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.info_outline),
+                ),
+                items: _statusesList.map((String status) {
+                  return DropdownMenuItem<String>(
+                    value: status,
+                    child: Text(status),
+                  );
+                }).toList(),
+                onChanged: (String? newValue) {
+                  setState(() {
+                    _selectedStatus = newValue!;
+                  });
+                },
+              ),
+
               const SizedBox(height: 24),
-              _buildSectionTitle('التاريخ والمواعيد'),
+              _buildSectionTitle('التاريخ والطبيب'),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -181,17 +274,22 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
                   ),
                 ],
               ),
+              
+              const SizedBox(height: 16),
+              const Text('الطبيب المعالج', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              SearchableDropdown(
+                hintText: 'اختر الطبيب المسجل في النظام',
+                value: _doctorController.text.isEmpty ? null : _doctorController.text,
+                items: _doctorNames,
+                itemAsString: (val) => val,
+                allowAdd: true,
+                onChanged: (val) => setState(() => _doctorController.text = val ?? ''),
+                validator: (val) => InputValidators.validateRequired(val, 'اسم الطبيب'),
+              ),
+
               const SizedBox(height: 24),
               _buildSectionTitle('معلومات إضافية'),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _doctorController,
-                decoration: const InputDecoration(
-                  labelText: 'الطبيب الواصف (اختياري)',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
-                ),
-              ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _notesController,
@@ -214,37 +312,41 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
                         ? widget.initialData!['id'] 
                         : 'med_${DateTime.now().millisecondsSinceEpoch}';
 
-                    String extras = '';
-                    if (_startDate != null) extras += 'تاريخ البدء: ${_startDate!.year}/${_startDate!.month}/${_startDate!.day}\n';
-                    if (_endDate != null) extras += 'تاريخ الانتهاء: ${_endDate!.year}/${_endDate!.month}/${_endDate!.day}\n';
-                    if (_doctorController.text.isNotEmpty) extras += 'الطبيب: ${_doctorController.text}\n';
-                    extras += _notesController.text;
-
                     final model = MedicationModel(
                       id: modelId,
                       healthRecordId: 'hr_${currentProfile.id}',
                       name: _nameController.text.trim(),
+                      type: _selectedType,
                       dosage: _dosageController.text.trim(),
                       frequency: _selectedFrequency,
-                      notes: extras.trim(),
+                      status: _selectedStatus,
+                      startDate: _startDate,
+                      endDate: _endDate,
+                      doctor: _doctorController.text.trim(),
+                      notes: _notesController.text.trim(),
                     );
 
-                    if (widget.isEditing) {
-                      await MedicationRepository().update(model);
-                      hrProvider.updateRecord('medications', modelId, {
-                        'id': modelId,
-                        'title': model.name,
-                        'subtitle': model.dosage,
-                        'status': 'معدّل',
-                      });
-                    } else {
-                      await hrProvider.addMedication(model);
+                    try {
+                      if (widget.isEditing) {
+                        await MedicationRepository().update(model);
+                      } else {
+                        await hrProvider.addMedication(model);
+                      }
+
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(widget.isEditing ? 'تم تعديل الدواء بنجاح' : 'تم إضافة الدواء بنجاح')),
+                        );
+                        Navigator.pop(context);
+                      }
+                    } catch (e) {
+                      AppLogger.error('Failed to save medication', e);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('فشل في حفظ البيانات. حاول مرة أخرى.')),
+                        );
+                      }
                     }
-
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل الدواء بنجاح' : 'تم إضافة الدواء بنجاح')),
-                    );
-                    Navigator.pop(context);
                   }
                 },
                 style: ElevatedButton.styleFrom(
@@ -271,3 +373,4 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
     );
   }
 }
+

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -5,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/widgets/medical_card.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/chat_provider.dart';
 
@@ -17,6 +19,135 @@ class DoctorDashboardScreen extends StatelessWidget {
       appBar: const MainAppBar(
         title: 'لوحة تحكم الطبيب',
         hasNotification: true,
+      ),
+      drawer: Drawer(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: AppTheme.azureBlue),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: Colors.white.withOpacity(0.2),
+                    backgroundImage: SafeImage.avatarImage(context.watch<AuthProvider>().currentUser?.photoUrl),
+                    child: context.watch<AuthProvider>().currentUser?.photoUrl == null || SafeImage.avatarImage(context.watch<AuthProvider>().currentUser?.photoUrl) == null
+                        ? const Icon(
+                            Icons.local_hospital,
+                            size: 40,
+                            color: Colors.white,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'لوحة التحكم الطبيب',
+                    style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                      color: Colors.white,
+                      fontSize: 20,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.manage_accounts,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('إعدادات الملف الشخصي'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/doctor_profile_settings');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.lock_outline,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('إعدادات الأمان'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/doctor_security_settings');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.privacy_tip_outlined,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('الخصوصية والصلاحيات'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/doctor_privacy_settings');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.history,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('سجل التدقيق والنشاطات'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/doctor_audit_log');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.palette_outlined,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('المظهر واللغة'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/language_theme');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.help_outline,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('المساعدة والدعم'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/help_support');
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.info_outline,
+                color: AppTheme.azureBlue,
+              ),
+              title: const Text('حول التطبيق'),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/settings/about');
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(
+                Icons.logout,
+                color: AppTheme.softCrimson,
+              ),
+              title: const Text('تسجيل الخروج', style: TextStyle(color: AppTheme.softCrimson, fontWeight: FontWeight.bold)),
+              onTap: () async {
+                final auth = context.read<AuthProvider>();
+                await auth.logout();
+                if (context.mounted) {
+                  context.go('/welcome');
+                }
+              },
+            ),
+          ],
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -75,8 +206,8 @@ class DoctorDashboardScreen extends StatelessWidget {
             const SizedBox(height: 24),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.subtitleColor.withValues(alpha: 0.1),
-                foregroundColor: AppTheme.subtitleColor,
+                backgroundColor: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.1),
+                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 elevation: 0,
               ),
@@ -110,8 +241,11 @@ class DoctorDashboardScreen extends StatelessWidget {
               CircleAvatar(
                 radius: 30,
                 backgroundColor: AppTheme.emeraldGreen.withOpacity(0.1),
-                child: const Icon(Icons.medical_services,
-                    size: 40, color: AppTheme.emeraldGreen),
+                backgroundImage: SafeImage.avatarImage(user?.photoUrl),
+                child: user?.photoUrl == null || SafeImage.avatarImage(user?.photoUrl) == null
+                    ? const Icon(Icons.medical_services,
+                        size: 40, color: AppTheme.emeraldGreen)
+                    : null,
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -191,7 +325,7 @@ class DoctorDashboardScreen extends StatelessWidget {
                     width: 2,
                     style: BorderStyle.solid),
                 borderRadius: BorderRadius.circular(16),
-                color: Colors.grey.shade50,
+                color: Theme.of(context).colorScheme.surface,
               ),
               child: Stack(
                 alignment: Alignment.center,

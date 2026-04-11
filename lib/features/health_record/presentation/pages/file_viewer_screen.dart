@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
@@ -77,17 +78,19 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
       );
     }
 
-    // Local asset PDF — only if path is non-empty
-    if (widget.fileUrl.isNotEmpty) {
-      return SfPdfViewer.asset(
-        widget.fileUrl,
+    // Local File PDF
+    final file = File(widget.fileUrl);
+    if (file.existsSync()) {
+      return SfPdfViewer.file(
+        file,
         controller: _pdfViewerController,
       );
     }
 
-    // Fallback
-    return const Center(
-      child: Text('تعذر تحديد نوع الملف', style: TextStyle(color: Colors.grey)),
+    // Local asset PDF fallback
+    return SfPdfViewer.asset(
+      widget.fileUrl,
+      controller: _pdfViewerController,
     );
   }
 
@@ -98,33 +101,52 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
         child: InteractiveViewer(
           maxScale: 5.0,
           minScale: 0.5,
-          child: Image.network(
-            widget.fileUrl,
-            headers: const {'User-Agent': 'HealthCareAppDemo/1.0'},
-            fit: BoxFit.contain,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const Center(child: CircularProgressIndicator());
-            },
-            errorBuilder: (context, error, stackTrace) {
-              return Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.broken_image, size: 80, color: Colors.grey),
-                  const SizedBox(height: 16),
-                  Text(
-                    'تعذر تحميل الصورة',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: Colors.grey.shade300,
-                          fontWeight: FontWeight.bold,
-                        ),
-                  ),
-                ],
-              );
-            },
-          ),
+          child: _buildImageWidget(context),
         ),
       ),
+    );
+  }
+
+  Widget _buildImageWidget(BuildContext context) {
+    if (widget.fileUrl.startsWith('http')) {
+      return Image.network(
+        widget.fileUrl,
+        headers: const {'User-Agent': 'HealthCareAppDemo/1.0'},
+        fit: BoxFit.contain,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return const Center(child: CircularProgressIndicator());
+        },
+        errorBuilder: _imageErrorBuilder,
+      );
+    }
+
+    final file = File(widget.fileUrl);
+    if (file.existsSync()) {
+      return Image.file(
+        file,
+        fit: BoxFit.contain,
+        errorBuilder: _imageErrorBuilder,
+      );
+    }
+
+    return _imageErrorBuilder(context, 'File not found', null);
+  }
+
+  Widget _imageErrorBuilder(BuildContext context, Object error, StackTrace? stackTrace) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.broken_image, size: 80, color: Colors.grey),
+        const SizedBox(height: 16),
+        Text(
+          'تعذر تحميل الصورة',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: Colors.grey.shade300,
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+      ],
     );
   }
 }

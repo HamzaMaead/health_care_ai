@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../pages/add_visit_screen.dart';
 import 'health_record_card.dart';
@@ -14,22 +15,10 @@ class VisitsTabWidget extends StatelessWidget {
     final records = provider.getRecords('visits');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 160), // Clear 120px BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'الزيارات الطبية المسجلة',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.medical_services, color: AppTheme.azureBlue),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (records.isEmpty)
             const Center(child: Text('لا توجد زيارات مسجلة'))
           else
@@ -59,35 +48,18 @@ class VisitsTabWidget extends StatelessWidget {
                     if (notes.isNotEmpty) 'ملاحظات': notes,
                   },
                   onEdit: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) {
-                        return Dialog(
-                          insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: MediaQuery.of(context).size.height * 0.9,
-                              ),
-                              child: AddVisitScreen(
-                                isEditing: true,
-                                initialData: {
-                                  'id': id,
-                                  'reasonForVisit': reasonForVisit,
-                                  'date': date,
-                                  'doctorName': doctor,
-                                  'diagnosis': diagnosis,
-                                  'treatment': treatment,
-                                  'notes': notes,
-                                },
-                              ),
-                            ),
-                          ),
-                        );
+                    context.push('/add_visit', extra: {
+                      'isEditing': true,
+                      'initialData': {
+                        'id': id,
+                        'reasonForVisit': reasonForVisit,
+                        'date': date,
+                        'doctorName': doctor,
+                        'diagnosis': diagnosis,
+                        'treatment': treatment,
+                        'notes': notes,
                       },
-                    );
+                    });
                   },
                   onDelete: () {
                     context.read<HealthRecordProvider>().deleteRecord('visits', id);
@@ -100,14 +72,7 @@ class VisitsTabWidget extends StatelessWidget {
             }),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AddVisitScreen(),
-                ),
-              );
-            },
+            onPressed: () => context.push('/add_visit'),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),

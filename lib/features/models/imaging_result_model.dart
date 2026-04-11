@@ -6,6 +6,10 @@ class ImagingResultModel {
   final String type;
   final String result;
   final DateTime date;
+  final String radiologistName;
+  final String notes;
+  final String? fileUrl;
+  final String? fileType;
 
   ImagingResultModel({
     required this.id,
@@ -13,6 +17,10 @@ class ImagingResultModel {
     required this.type,
     required this.result,
     required this.date,
+    this.radiologistName = '',
+    this.notes = '',
+    this.fileUrl,
+    this.fileType,
   });
 
   Map<String, dynamic> toMap() {
@@ -21,6 +29,10 @@ class ImagingResultModel {
       'date': date.toIso8601String(),
       'type': type,
       'result': result,
+      'radiologistName': radiologistName,
+      'notes': notes,
+      'fileUrl': fileUrl,
+      'fileType': fileType,
     };
   }
 
@@ -37,6 +49,10 @@ class ImagingResultModel {
         }(),
         type: map['type'] ?? 'أشعة عامة',
         result: map['result'] ?? 'غير متوفر',
+        radiologistName: map['radiologistName'] ?? map['radiologist'] ?? '',
+        notes: map['notes'] ?? '',
+        fileUrl: map['fileUrl'] ?? map['url'],
+        fileType: map['fileType'],
       );
     } catch (e) {
       return ImagingResultModel(
@@ -45,6 +61,8 @@ class ImagingResultModel {
         date: DateTime.now(),
         type: 'بيانات مشفرة',
         result: '-',
+        radiologistName: '',
+        notes: 'تعذر فك التشفير',
       );
     }
   }

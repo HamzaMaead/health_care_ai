@@ -10,6 +10,8 @@ import '../../../../core/providers/auth_provider.dart';
 import 'package:health_care_ai/features/models/biometric_reading_model.dart';
 import 'package:health_care_ai/features/analytics/services/gemini_analytics_service.dart';
 
+import '../../../../core/providers/audit_log_provider.dart';
+
 class AddReadingScreen extends StatefulWidget {
   final bool isEditing;
   final BiometricReadingModel? initialData;
@@ -131,34 +133,36 @@ class _AddReadingScreenState extends State<AddReadingScreen> {
                       backgroundColor: Colors.white,
                       child: Icon(Icons.person, color: AppTheme.azureBlue),
                     ),
-                    const SizedBox(width: 2),
+                    const SizedBox(width: 8),
                     const Text(
                       'إضافة قراءة لـ:',
-                      style: TextStyle(color: Colors.grey, fontSize: 4),
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
                     ),
-                    const SizedBox(width: 2),
-                    Consumer2<ProfileProvider, AuthProvider>(
-                      builder: (context, profileProvider, authProvider, child) {
-                        final profile = profileProvider.currentProfile;
-                        final accountName =
-                            authProvider.currentUser?.name ?? 'مستخدم';
-                        final profileName = profile?.name ?? 'مستخدم';
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Consumer2<ProfileProvider, AuthProvider>(
+                        builder: (context, profileProvider, authProvider, child) {
+                          final profile = profileProvider.currentProfile;
+                          final accountName =
+                              authProvider.currentUser?.name ?? 'مستخدم';
+                          final profileName = profile?.name ?? 'مستخدم';
 
-                        final displayName = profile?.isMain == true
-                            ? accountName
-                            : profileName;
-                        final rel = profile?.relationship == 'شخصي'
-                            ? ''
-                            : (profile?.relationship ?? '');
+                          final displayName = profile?.isMain == true
+                              ? accountName
+                              : profileName;
+                          final rel = profile?.relationship == 'شخصي'
+                              ? ''
+                              : (profile?.relationship ?? '');
 
-                        return Text(
-                          '$rel ($displayName)',
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        );
-                      },
+                          return Text(
+                            '$rel ($displayName)',
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                      ),
                     ),
-                    const Spacer(),
                     const Icon(Icons.swap_horiz, color: AppTheme.azureBlue),
                   ],
                 ),
@@ -522,8 +526,22 @@ class _AddReadingScreenState extends State<AddReadingScreen> {
 
     if (widget.isEditing) {
       context.read<MeasurementsProvider>().updateMeasurement(newMeasurement);
+      // Log update activity
+      context.read<AuditLogProvider>().logActivity(
+        action: 'update',
+        title: 'تحديث قياس',
+        details: 'تم تحديث قراءة $typeLabel لـ "${currentProfile.name}".',
+        profileId: currentProfile.id,
+      );
     } else {
       context.read<MeasurementsProvider>().addMeasurement(newMeasurement);
+      // Log creation activity
+      context.read<AuditLogProvider>().logActivity(
+        action: 'update',
+        title: 'إضافة قياس جديد',
+        details: 'تمت إضافة قراءة $typeLabel جديدة لـ "${currentProfile.name}".',
+        profileId: currentProfile.id,
+      );
       // Trigger AI analysis on new measurements
       try {
         GeminiAnalyticsService().triggerAnalysis(currentProfile.id);

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import "package:flutter_localizations/flutter_localizations.dart";
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routing/app_router.dart';
 import 'core/utils/app_logger.dart';
@@ -25,6 +25,11 @@ import 'features/dashboard/presentation/providers/shared_session_provider.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'core/services/notification_service.dart';
 import 'core/providers/chat_provider.dart';
+import 'core/providers/ai_alert_provider.dart';
+import 'core/providers/settings_provider.dart';
+import 'core/providers/audit_log_provider.dart';
+import 'core/providers/notification_provider.dart';
+import 'core/l10n/app_localizations.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,9 +51,6 @@ void main() async {
   final notificationService = NotificationService();
   await notificationService.init();
 
-  // Initialize Secure Storage is only needed globally if needed
-  // final secureStorage = SecureStorageService();
-
   // Handle Flutter rendering errors
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
@@ -58,7 +60,7 @@ void main() async {
   // Handle asynchronous platform errors
   PlatformDispatcher.instance.onError = (error, stack) {
     AppLogger.logPlatformError(error, stack);
-    return true; // Return true to prevent default console error propagation
+    return true; 
   };
 
   // Custom Error Widget for UI build failures
@@ -111,6 +113,9 @@ class HealthyCareApp extends StatelessWidget {
 
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider<SettingsProvider>(
+          create: (_) => SettingsProvider(),
+        ),
         ChangeNotifierProvider<SharedSessionProvider>(
           create: (_) => SharedSessionProvider(),
         ),
@@ -190,14 +195,12 @@ class HealthyCareApp extends StatelessWidget {
                         ))
                     ..update(measurements, alerts),
         ),
-        // ── ChatProvider: Session stream + local notifications + SQLite cache ──
         ChangeNotifierProxyProvider<AuthProvider, ChatProvider>(
           create: (_) => ChatProvider(),
           update: (context, auth, previous) {
             final provider = previous ?? ChatProvider();
             if (auth.isAuthenticated &&
                 auth.currentUser != null) {
-              // Initialize streams lazily on login
               provider.initialize(
                 auth.currentUser!.id,
                 auth.currentUser!.role,
@@ -206,23 +209,47 @@ class HealthyCareApp extends StatelessWidget {
             return provider;
           },
         ),
+        ChangeNotifierProxyProvider<HealthRecordProvider, AIAlertProvider>(
+          create: (context) => AIAlertProvider(context.read<HealthRecordProvider>()),
+          update: (context, hr, previous) => (previous ?? AIAlertProvider(hr))..update(hr),
+        ),
+        ChangeNotifierProxyProvider2<AuthProvider, ProfileProvider, AuditLogProvider>(
+          create: (context) => AuditLogProvider(
+            context.read<AuthProvider>(),
+            context.read<ProfileProvider>(),
+          ),
+          update: (context, auth, profile, previous) =>
+              previous ?? AuditLogProvider(auth, profile),
+        ),
+        ChangeNotifierProvider<NotificationProvider>(
+          create: (_) => NotificationProvider(),
+        ),
       ],
-      child: MaterialApp.router(
-        title: 'Healthy Care AI',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        routerConfig: AppRouter.router,
-        // RTL Support for Arabic
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: const [
-          Locale('ar', ''), // Arabic
-          Locale('en', ''), // English
-        ],
-        locale: const Locale('ar', ''), // Default to Arabic
+      child: Consumer<SettingsProvider>(
+        builder: (context, settings, child) {
+          return MaterialApp.router(
+            title: 'Healthy Care AI',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: settings.themeMode,
+            routerConfig: AppRouter.router,
+            builder: (context, child) {
+              return child!;
+            },
+            localizationsDelegates: const [
+              AppLocalizationsDelegate(),
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [
+              Locale('ar', ''), // Arabic
+              Locale('en', ''), // English
+            ],
+            locale: settings.locale,
+          );
+        },
       ),
     );
   }

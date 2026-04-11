@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/allergy_model.dart';
 import '../../../models/allergy_repository.dart';
-
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/user_repository.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddAllergyScreen extends StatefulWidget {
   final bool isEditing;
@@ -31,8 +33,14 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
 
   String _selectedAllergyType = 'دواء';
   String? _selectedSeverity;
+  String? _doctorName;
   final Set<String> _selectedSymptoms = <String>{};
   DateTime? _onsetDate;
+
+  List<String> _doctorNames = [];
+  bool _isDataLoading = false;
+
+  final _userRepo = UserRepository();
 
   final List<String> _allergyTypes = [
     'دواء',
@@ -64,15 +72,22 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _allergenController.text = widget.initialData!['title'] ?? '';
+      _allergenController.text = widget.initialData!['title'] ?? widget.initialData!['allergen'] ?? '';
       _reactionController.text = widget.initialData!['symptoms'] ?? '';
       _notesController.text = widget.initialData!['notes'] ?? '';
       _treatmentController.text = widget.initialData!['treatment'] ?? '';
+      _doctorName = widget.initialData!['doctor'] ?? widget.initialData!['doctorName'] ?? '';
 
       final initType = widget.initialData!['type'];
       if (initType != null && _allergyTypes.contains(initType)) {
         _selectedAllergyType = initType;
+      }
+      
+      final initSeverity = widget.initialData!['severity'];
+      if (initSeverity != null && _severities.contains(initSeverity)) {
+        _selectedSeverity = initSeverity;
       }
       
       final dateStr = widget.initialData!['date']?.toString();
@@ -88,6 +103,22 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
           }
         } catch (_) {}
       }
+    }
+  }
+
+  Future<void> _loadReferenceData() async {
+    try {
+      setState(() => _isDataLoading = true);
+      final doctors = await _userRepo.getDoctors();
+      if (mounted) {
+        setState(() {
+          _doctorNames = doctors.map((u) => u.name).toList();
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading doctors for allergy', e);
+      if (mounted) setState(() => _isDataLoading = false);
     }
   }
 
@@ -121,7 +152,9 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
         title: Text(widget.isEditing ? 'تعديل حساسية' : 'إضافة حساسية جديدة'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -138,6 +171,18 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
                   prefixIcon: Icon(Icons.dangerous),
                 ),
                 validator: (val) => InputValidators.validateRequired(val, 'اسم المادة المسببة للحساسية'),
+              ),
+              const SizedBox(height: 16),
+              SearchableDropdown(
+                hintText: 'اسم الطبيب المعالج',
+                value: _doctorName,
+                items: _doctorNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _doctorName = val);
+                },
+                validator: (val) => InputValidators.validateRequired(val, 'اسم الطبيب'),
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
@@ -311,6 +356,7 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
                       symptoms: symptomsString.trim(),
                       date: _onsetDate ?? DateTime.now(),
                       treatment: _treatmentController.text.trim(),
+                      doctor: _doctorName?.trim() ?? 'غير محدد',
                       notes: _notesController.text.trim(),
                     );
 

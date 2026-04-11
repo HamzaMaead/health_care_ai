@@ -7,7 +7,10 @@ import 'package:provider/provider.dart';
 import '../../../../core/providers/reminders_provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../../core/providers/measurements_provider.dart';
-
+import '../../../models/user_repository.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../models/user_model.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddReminderScreen extends StatefulWidget {
   final bool isEditing;
@@ -39,14 +42,24 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
   String? _labName;
   String? _notes;
 
+  List<String> _medicationNames = [];
+  List<String> _doctorNames = [];
+  List<String> _clinicNames = [];
+  List<String> _labNames = [];
+  List<String> _vaccineNames = [];
+  List<String> _frequencies = ['يومياً', 'أسبوعياً', 'شهرياً'];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
+  final _userRepo = UserRepository();
+
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
       final data = widget.initialData!;
       
-      // Determine type string locally
-      // Note: Data source might use specific mapped values, assuming standardized internally for the form
       String mappedType = 'medication';
       if (data['type'] == 'المواعيد') mappedType = 'appointment';
       if (data['type'] == 'القياسات') mappedType = 'measurement';
@@ -57,16 +70,9 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       
       if (data.containsKey('frequency')) _selectedFrequency = data['frequency'];
       if (data.containsKey('notes')) _notes = data['notes'];
-      if (data.containsKey('date')) {
-        try { _date = DateTime.parse(data['timestamp'].toString().substring(0, 16)); } catch (e) { /* ignore */ }
-      }
-      if (data.containsKey('time')) {
-        // Simple mock parse, usually you'd format this
-        // _selectedTime = TimeOfDay...
-      }
-
+      
       if (_selectedType == 'medication') {
-        _medicationName = data['rawTitle'] ?? data['type']; // Assuming title holds the main subject
+        _medicationName = data['rawTitle'] ?? data['title'];
       } else if (_selectedType == 'appointment') {
         _doctorName = data['doctorName'];
         _clinicName = data['clinicName'];
@@ -78,6 +84,34 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       } else if (_selectedType == 'vaccination') {
         _vaccineName = data['vaccineName'];
       }
+    }
+  }
+
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getMedicationNames(),
+        _userRepo.getDoctors(),
+        _refRepo.getClinicNames(),
+        _refRepo.getLabNames(),
+        _refRepo.getVaccineNames(),
+        _refRepo.getFrequencies(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _medicationNames = results[0] as List<String>;
+          _doctorNames = (results[1] as List<UserModel>).map((u) => u.name).toList();
+          _clinicNames = results[2] as List<String>;
+          _labNames = results[3] as List<String>;
+          _vaccineNames = results[4] as List<String>;
+          _frequencies = results[5] as List<String>;
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for reminders', e);
+      if (mounted) setState(() => _isDataLoading = false);
     }
   }
 
@@ -94,7 +128,9 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
           onPressed: () => context.pop(),
         ),
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Form(
           key: _formKey,
@@ -121,14 +157,12 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
             ),
             const SizedBox(height: 32),
             
-            // Form fields dynamically rendered based on selected type
             if (_selectedType == 'medication') ..._buildMedicationFields(),
             if (_selectedType == 'appointment') ..._buildAppointmentFields(),
             if (_selectedType == 'measurement') ..._buildMeasurementFields(),
             if (_selectedType == 'lab_test') ..._buildLabTestFields(),
             if (_selectedType == 'vaccination') ..._buildVaccinationFields(),
             
-            // Common Fields
             const SizedBox(height: 24),
             Text('ملاحظات (اختياري)', style: Theme.of(context).textTheme.bodyLarge),
             const SizedBox(height: 8),
@@ -139,6 +173,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
                 hintText: 'أضف أي ملاحظات هنا...',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
+              onChanged: (val) => _notes = val,
             ),
 
             const SizedBox(height: 48),
@@ -208,7 +243,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
 
     if (_selectedType == 'medication') {
       newRecord['rawTitle'] = _medicationName ?? '';
-      newRecord['dose'] = ''; // Could add dose field mapped properly
+      newRecord['dose'] = ''; 
     } else if (_selectedType == 'appointment') {
       newRecord['doctorName'] = _doctorName ?? '';
       newRecord['clinicName'] = _clinicName ?? '';
@@ -255,7 +290,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
 
   List<Widget> _buildMedicationFields() {
     final hrProvider = Provider.of<HealthRecordProvider>(context, listen: false);
-    final Set<String> medSet = {'باراسيتامول', 'أيبوبروفين', 'أموكسيسيلين', 'أوميبرازول', 'لوسارتان'};
+    final Set<String> medSet = {..._medicationNames};
     for (var m in hrProvider.getRecords('medications')) {
       if (m['title'] != null && m['title'].toString().trim().isNotEmpty) {
         medSet.add(m['title'].toString().trim());
@@ -292,13 +327,13 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       const SizedBox(height: 24),
       _buildTimeSelector(),
       const SizedBox(height: 24),
-      _buildFrequencySelector(['مرة واحدة', 'يومياً', 'أسبوعياً', 'شهرياً', 'مخصص']),
+      _buildFrequencySelector(_frequencies),
     ];
   }
 
   List<Widget> _buildAppointmentFields() {
     final hrProvider = Provider.of<HealthRecordProvider>(context, listen: false);
-    final Set<String> doctorSet = {'د. سالم محمد', 'د. خالد يوسف', 'د. سارة فهد'};
+    final Set<String> doctorSet = {..._doctorNames};
     for (var v in hrProvider.getRecords('visits')) {
       if (v['title'] != null) {
         String docName = v['title'].toString().trim();
@@ -329,7 +364,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       SearchableDropdown(
         hintText: 'اختر أو أدخل اسم العيادة',
         value: _clinicName,
-        items: const ['عيادة الحياة', 'مستشفى الشفاء', 'العيادة التخصصية'],
+        items: _clinicNames,
         itemAsString: (String item) => item,
         allowAdd: true,
         onChanged: (val) {
@@ -341,15 +376,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       const SizedBox(height: 24),
       _buildTimeSelector(),
       const SizedBox(height: 24),
-      Text('الموقع (اختياري)', style: Theme.of(context).textTheme.bodyLarge),
-      const SizedBox(height: 8),
-      TextFormField(
-        decoration: InputDecoration(
-          hintText: 'أدخل الموقع أو الرابط',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-        ),
-      ),
+      _buildFrequencySelector(_frequencies),
     ];
   }
 
@@ -379,7 +406,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       const SizedBox(height: 24),
       _buildTimeSelector(),
       const SizedBox(height: 24),
-      _buildFrequencySelector(['مرة واحدة', 'يومياً', 'أسبوعياً', 'شهرياً', 'مخصص']),
+      _buildFrequencySelector(_frequencies),
     ];
   }
 
@@ -416,19 +443,21 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       SearchableDropdown(
         hintText: 'اختر أو أدخل المختبر',
         value: _labName,
-        items: const ['مختبر البرج', 'مختبر ألفا', 'المختبر الإقليمي'],
+        items: _labNames,
         itemAsString: (String item) => item,
         allowAdd: true,
         onChanged: (val) {
           setState(() => _labName = val);
         },
       ),
+      const SizedBox(height: 24),
+      _buildFrequencySelector(_frequencies),
     ];
   }
 
   List<Widget> _buildVaccinationFields() {
     final hrProvider = Provider.of<HealthRecordProvider>(context, listen: false);
-    final Set<String> vaccineSet = {'كوفيد-19', 'الإنفلونزا الموسمية', 'التهاب الكبد ب', 'الكزاز (التيتانوس)', 'تطعيمات الأطفال'};
+    final Set<String> vaccineSet = {..._vaccineNames};
     for (var v in hrProvider.getRecords('vaccinations')) {
       if (v['title'] != null && v['title'].toString().trim().isNotEmpty) {
         vaccineSet.add(v['title'].toString().trim());
@@ -453,6 +482,8 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       _buildDateSelector('التاريخ', _date, (date) => setState(() => _date = date)),
       const SizedBox(height: 24),
       _buildTimeSelector(),
+      const SizedBox(height: 24),
+      _buildFrequencySelector(_frequencies),
       const SizedBox(height: 24),
       Text('رقم الجرعة (اختياري)', style: Theme.of(context).textTheme.bodyLarge),
       const SizedBox(height: 8),
@@ -508,7 +539,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
 
   Widget _buildFrequencySelector(List<String> options) {
     if (!options.contains(_selectedFrequency)) {
-      _selectedFrequency = options.first; // fallback if list changed
+      _selectedFrequency = options.isNotEmpty ? options.first : 'يومياً';
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -520,7 +551,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
           value: _selectedFrequency,
           items: options,
           itemAsString: (String val) => val,
-          allowAdd: false, // Frequency shouldn't normally allow free-text input
+          allowAdd: false, 
           onChanged: (val) {
             if (val != null) setState(() => _selectedFrequency = val);
           },

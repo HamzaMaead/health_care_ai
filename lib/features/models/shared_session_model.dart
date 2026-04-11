@@ -2,6 +2,7 @@
 enum ShareType {
   consultation, // استشارة سريعة - بيانات محدودة
   profile,      // الملف الطبي الكامل - جميع البيانات
+  full,         // وصول كامل للطوارئ
 }
 
 /// ⚠️ THE SINGLE SOURCE OF TRUTH for all sharing sessions.

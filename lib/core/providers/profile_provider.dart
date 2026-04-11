@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
+import 'dart:io';
+import '../services/file_storage_service.dart';
 import '../utils/app_logger.dart';
 import '../../features/models/profile_model.dart';
 import '../../features/models/profile_repository.dart';
@@ -15,6 +17,7 @@ import 'auth_provider.dart';
 class ProfileProvider extends ChangeNotifier {
   final AuthProvider authProvider;
   final ProfileRepository _repository = ProfileRepository();
+  final FileStorageService _fileStorage = FileStorageService();
 
   bool _isLoading = false;
   ProfileModel? _currentProfile;
@@ -167,11 +170,76 @@ class ProfileProvider extends ChangeNotifier {
       if (_currentProfile?.id == updatedProfile.id) {
         _currentProfile = updatedProfile;
       }
+
+      // Sync with UserModel if this is the main profile
+      if (updatedProfile.isMain) {
+        // We might want a general sync method in AuthProvider
+        await authProvider.refreshCurrentUser();
+      }
+
       notifyListeners();
       AppLogger.info('Updated profile: ${updatedProfile.name}');
     } catch (e, stack) {
       AppLogger.error('Failed to update profile', e, stack);
       rethrow;
+    }
+  }
+
+  /// Updates a profile's photo in Storage and Firestore.
+  Future<bool> updateProfilePhoto(String profileId, File imageFile) async {
+    final uid = authProvider.currentUser?.id;
+    if (uid == null) return false;
+
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      // 1. Save locally and attempt Storage upload
+      final result = await _fileStorage.handleProfileImage(
+        uid: uid,
+        imageFile: imageFile,
+        profileId: profileId,
+      );
+
+      if (result == null) return false;
+
+      // 2. Update local state immediately with local path
+      final index = _availableProfiles.indexWhere((p) => p.id == profileId);
+      if (index != -1) {
+        final localUpdatedProfile = _availableProfiles[index].copyWith(photoUrl: result.localPath);
+        _availableProfiles[index] = localUpdatedProfile;
+        if (_currentProfile?.id == profileId) {
+          _currentProfile = localUpdatedProfile;
+        }
+        notifyListeners();
+      }
+
+      // 3. If cloud upload succeeded, update Firestore with permanent URL
+      if (result.cloudUrl != null) {
+        if (index != -1) {
+          final cloudUpdatedProfile = _availableProfiles[index].copyWith(photoUrl: result.cloudUrl);
+          await _repository.updateProfile(cloudUpdatedProfile);
+          
+          _availableProfiles[index] = cloudUpdatedProfile;
+          if (_currentProfile?.id == profileId) {
+            _currentProfile = cloudUpdatedProfile;
+          }
+
+          // 4. Sync with UserModel if this is the main profile
+          if (cloudUpdatedProfile.isMain) {
+            await authProvider.syncUserPhoto(result.cloudUrl!);
+          }
+          notifyListeners();
+        }
+      }
+
+      return true;
+    } catch (e, stack) {
+      AppLogger.error('Failed to update profile photo', e, stack);
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 

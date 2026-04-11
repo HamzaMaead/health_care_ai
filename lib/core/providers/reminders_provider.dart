@@ -192,37 +192,8 @@ class RemindersProvider extends ChangeNotifier {
     try {
        await repo.create(model);
        
-       // Optimistic UI Update
-       IconData icon = Icons.notifications;
-       Color color = Colors.blue;
-       if (model.type == 'الأدوية') { icon = Icons.medication; color = Colors.red; }
-       else if (model.type == 'المواعيد') { icon = Icons.calendar_month; color = Colors.orange; }
-       else if (model.type == 'القياسات') { icon = Icons.water_drop; color = const Color(0xFF00B4D8); }
-       else if (model.type == 'التحاليل') { icon = Icons.science; color = Colors.purple; }
-       else if (model.type == 'التطعيمات') { icon = Icons.vaccines; color = Colors.teal; }
-
-       final Map<String, dynamic> newLocalRecord = {
-         'id': model.id,
-         'title': model.title,
-         'subtitle': model.description,
-         'time': '${model.dateTime.hour}:${model.dateTime.minute.toString().padLeft(2, '0')}',
-         'icon': icon,
-         'iconColor': color,
-         'type': model.type,
-         'status': 'today',
-         'frequency': model.frequency,
-         'date': model.dateTime.toIso8601String(),
-         'timestamp': model.dateTime,
-       };
-       if (model.extraData != null) {
-         model.extraData!.forEach((k, v) {
-            if (!newLocalRecord.containsKey(k)) newLocalRecord[k] = v;
-         });
-       }
-
-       _reminders.insert(0, newLocalRecord);
-       notifyListeners();
-
+       // UI update is handled by the snapshots listener in _checkAndFetchRecords
+       
        if (model.isActive) {
           if (model.type == 'الأدوية' && model.frequency != 'مرة واحدة') {
             await NotificationService().scheduleRepeatingMedication(model);
@@ -255,27 +226,7 @@ class RemindersProvider extends ChangeNotifier {
     try {
         await repo.update(model);
         
-        // Optimistic Update
-        final existingIndex = _reminders.indexWhere((element) => element['id'] == model.id);
-        if (existingIndex != -1) {
-          final Map<String, dynamic> updatedMap = Map<String, dynamic>.from(_reminders[existingIndex]);
-          updatedMap['title'] = model.title;
-          updatedMap['subtitle'] = model.description;
-          updatedMap['time'] = '${model.dateTime.hour}:${model.dateTime.minute.toString().padLeft(2, '0')}';
-          updatedMap['type'] = model.type;
-          updatedMap['status'] = model.isActive ? 'today' : 'completed';
-          updatedMap['frequency'] = model.frequency;
-          updatedMap['date'] = model.dateTime.toIso8601String();
-          updatedMap['timestamp'] = model.dateTime;
-          
-          if (model.extraData != null) {
-            model.extraData!.forEach((k, v) {
-               updatedMap[k] = v;
-            });
-          }
-          _reminders[existingIndex] = updatedMap;
-          notifyListeners();
-        }
+        // UI update is handled by the snapshots listener in _checkAndFetchRecords
 
         if (model.isActive) {
           if (model.type == 'الأدوية' && model.frequency != 'مرة واحدة') {
@@ -295,10 +246,9 @@ class RemindersProvider extends ChangeNotifier {
   Future<void> deleteReminder(String id) async {
     try {
        final currentProfile = profileProvider.currentProfile;
-       // Optimistic update
-       _reminders.removeWhere((r) => r['id'] == id);
-       notifyListeners();
-
+       
+       // UI removal is handled by the snapshots listener in _checkAndFetchRecords
+       
        await ReminderRepository().delete(id, userId: currentProfile?.id);
        await NotificationService().cancelReminder(id);
     } catch (e, stack) {

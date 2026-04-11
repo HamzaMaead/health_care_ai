@@ -88,7 +88,7 @@ class _CreatePinScreenState extends State<CreatePinScreen> {
                         _enableBiometrics = didAuthenticate;
                       });
                       if (didAuthenticate) {
-                        context.go('/');
+                        context.go('/verify_otp');
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('فشلت المصادقة بالبصمة')),
@@ -118,14 +118,14 @@ class _CreatePinScreenState extends State<CreatePinScreen> {
                           _pinController.text.length == 4 && 
                           _pinController.text == _confirmPinController.text) 
                   ? () {
-                      context.go('/'); // Go to dashboard after auth completion
+                      context.go('/verify_otp'); // Go to next verification step
                     }
                   : null,
               child: const Text('تفعيل'),
             ),
             const SizedBox(height: 12),
             TextButton(
-               onPressed: () => context.go('/'),
+               onPressed: () => context.go('/verify_otp'),
               child: const Text('تخطي', style: TextStyle(color: AppTheme.subtitleColor)),
             ),
           ],

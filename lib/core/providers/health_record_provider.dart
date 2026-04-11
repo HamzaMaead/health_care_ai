@@ -21,9 +21,12 @@ import '../../features/models/surgery_model.dart';
 import '../../features/models/visit_model.dart';
 import '../../features/models/lab_result_model.dart';
 import '../../features/models/imaging_result_model.dart';
+import '../../features/models/health_insight_model.dart';
+import '../../features/analytics/services/gemini_analytics_service.dart';
 
 class HealthRecordProvider extends ChangeNotifier {
   final ProfileProvider profileProvider;
+  final GeminiAnalyticsService _aiService = GeminiAnalyticsService();
 
   bool _isLoading = false;
   String? _lastFetchedProfileId;
@@ -43,6 +46,7 @@ class HealthRecordProvider extends ChangeNotifier {
     'files': [],
     'audit_logs': [],
     'shares': [],
+    'ai_insights': [],
   };
 
   HealthRecordProvider(this.profileProvider) {
@@ -68,22 +72,22 @@ class HealthRecordProvider extends ChangeNotifier {
         if (category == 'files') return;
         
         for (var doc in records) {
+          // Check for explicit 'attachment' object (legacy/future-proofing)
           if (doc.containsKey('attachment') && doc['attachment'] != null) {
             final attachment = Map<String, dynamic>.from(doc['attachment'] as Map);
-            
-            // Set fallback fields for display
-            if (!attachment.containsKey('id')) {
-              attachment['id'] = 'att_${doc['id']}';
-            }
-            if (!attachment.containsKey('title') || attachment['title'] == null || attachment['title'].toString().isEmpty) {
-              attachment['title'] = 'مرفق - ${doc['title'] ?? category}';
-            }
-            if (!attachment.containsKey('subtitle') || attachment['subtitle'] == null || attachment['subtitle'].toString().isEmpty) {
-              attachment['subtitle'] = doc['date'] ?? doc['subtitle'] ?? '';
-            }
-            if (!attachment.containsKey('type') || attachment['type'] == null || attachment['type'].toString().isEmpty) {
-              attachment['type'] = 'unknown';
-            }
+            _normalizeAttachment(attachment, doc, category);
+            allFiles.add(attachment);
+          } 
+          // Check for direct url fields (Lab Results, Imaging Results)
+          else if (doc.containsKey('url') && doc['url'] != null && doc['url'].toString().isNotEmpty) {
+            final String recordTitle = doc['title'] ?? category;
+            final attachment = {
+              'id': 'att_${doc['id']}',
+              'title': 'مرفق: $recordTitle',
+              'subtitle': doc['subtitle'] ?? '',
+              'type': doc['fileType'] ?? (doc['url'].toString().contains('.pdf') ? 'pdf' : 'image'),
+              'url': doc['url'],
+            };
             allFiles.add(attachment);
           }
         }
@@ -91,6 +95,21 @@ class HealthRecordProvider extends ChangeNotifier {
       return allFiles;
     }
     return _records[type] ?? [];
+  }
+
+  void _normalizeAttachment(Map<String, dynamic> attachment, Map<String, dynamic> parentDoc, String category) {
+    if (!attachment.containsKey('id')) {
+      attachment['id'] = 'att_${parentDoc['id']}';
+    }
+    if (!attachment.containsKey('title') || attachment['title'] == null || attachment['title'].toString().isEmpty) {
+      attachment['title'] = 'مرفق - ${parentDoc['title'] ?? category}';
+    }
+    if (!attachment.containsKey('subtitle') || attachment['subtitle'] == null || attachment['subtitle'].toString().isEmpty) {
+      attachment['subtitle'] = parentDoc['date'] ?? parentDoc['subtitle'] ?? '';
+    }
+    if (!attachment.containsKey('type') || attachment['type'] == null || attachment['type'].toString().isEmpty) {
+      attachment['type'] = 'unknown';
+    }
   }
 
   Map<String, dynamic>? getLatestRecord(String type) {
@@ -101,27 +120,51 @@ class HealthRecordProvider extends ChangeNotifier {
     return null;
   }
 
+  /// DEPRECATED: Manual state management is removed in favor of real-time Firestore listeners.
+  /// Remaining for API compatibility only.
   void addRecord(String type, Map<String, dynamic> record) {
-    if (_records.containsKey(type)) {
-      _records[type]!.insert(0, record);
-      notifyListeners();
-    }
+    // Relying on Firestore snapshots
   }
 
+  /// DEPRECATED: Manual state management is removed in favor of real-time Firestore listeners.
   void updateRecord(String type, String id, Map<String, dynamic> updatedRecord) {
-    if (_records.containsKey(type)) {
-      final index = _records[type]!.indexWhere((r) => r['id'] == id);
-      if (index != -1) {
-        _records[type]![index] = updatedRecord;
-        notifyListeners();
-      }
-    }
+    // Relying on Firestore snapshots
   }
 
-  void deleteRecord(String type, String id) {
-    if (_records.containsKey(type)) {
-      _records[type]!.removeWhere((r) => r['id'] == id);
-      notifyListeners();
+  /// Deletes a record from Firestore using the appropriate repository.
+  Future<void> deleteRecord(String type, String id) async {
+    try {
+      switch (type) {
+        case 'diagnoses':
+          await DiagnosisRepository().delete(id);
+          break;
+        case 'medications':
+          await MedicationRepository().delete(id);
+          break;
+        case 'allergies':
+          await AllergyRepository().delete(id);
+          break;
+        case 'vaccinations':
+          await VaccinationRepository().delete(id);
+          break;
+        case 'surgeries':
+          await SurgeryRepository().delete(id);
+          break;
+        case 'visits':
+          await VisitRepository().delete(id);
+          break;
+        case 'lab_results':
+          await LabResultRepository().delete(id);
+          break;
+        case 'imaging_results':
+          await ImagingResultRepository().delete(id);
+          break;
+        default:
+          AppLogger.warning('No delete repository found for type: $type');
+      }
+      // UI update is handled by the snapshots listener
+    } catch (e, stack) {
+      AppLogger.error('Failed to delete $type record: $id', e, stack);
     }
   }
 
@@ -133,13 +176,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.diagnosisIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['diagnoses']!.insert(0, {
-        'id': record.id,
-        'title': record.diagnosis,
-        'subtitle': record.date.toString().substring(0, 10),
-        'status': 'مضافة حديثاً',
-      });
-      notifyListeners();
+      // Trigger AI Analysis for new clinical context
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add diagnosis', e, stack);
     }
@@ -153,13 +191,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.medicationIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['medications']!.insert(0, {
-        'id': record.id,
-        'title': record.name,
-        'subtitle': record.dosage,
-        'status': record.frequency,
-      });
-      notifyListeners();
+      // Trigger AI Analysis for drug-drug interaction check
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add medication', e, stack);
     }
@@ -173,13 +206,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.vaccinationIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['vaccinations']!.insert(0, {
-        'id': record.id,
-        'title': record.name,
-        'subtitle': record.date.toString().substring(0, 10),
-        'status': 'مكتمل',
-      });
-      notifyListeners();
+      // UI update is handled by the snapshots listener
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add vaccination', e, stack);
     }
@@ -193,15 +221,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.allergyIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['allergies']!.insert(0, {
-        'id': record.id,
-        'title': record.allergen,
-        'subtitle': record.date.toString().substring(0, 10),
-        'type': record.type,
-        'severity': record.severity,
-        'status': record.severity,
-      });
-      notifyListeners();
+      // Trigger AI Analysis to check for cross-reactivity
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add allergy', e, stack);
     }
@@ -215,15 +236,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.surgeryIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['surgeries']!.insert(0, {
-        'id': record.id,
-        'title': record.procedure,
-        'subtitle': record.date.toString().substring(0, 10),
-        'surgeonName': record.surgeon,
-        'hospital': record.hospital,
-        'status': 'مسجلة',
-      });
-      notifyListeners();
+      // UI update is handled by the snapshots listener
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add surgery', e, stack);
     }
@@ -237,13 +251,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.visitIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['visits']!.insert(0, {
-        'id': record.id,
-        'title': 'زيارة: ${record.doctorName}',
-        'subtitle': record.date.toString().substring(0, 10),
-        'status': 'مسجلة',
-      });
-      notifyListeners();
+      // UI update is handled by the snapshots listener
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add visit', e, stack);
     }
@@ -257,13 +266,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.labResultIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['lab_results']!.insert(0, {
-        'id': record.id,
-        'title': record.type,
-        'subtitle': record.date.toString().substring(0, 10),
-        'status': record.result,
-      });
-      notifyListeners();
+      // Trigger AI Analysis for result interpretation
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add lab result', e, stack);
     }
@@ -277,13 +281,8 @@ class HealthRecordProvider extends ChangeNotifier {
         _currentHealthRecord!.imagingResultIds.add(record.id);
         await HealthRecordRepository().update(_currentHealthRecord!);
       }
-      _records['imaging_results']!.insert(0, {
-        'id': record.id,
-        'title': record.type,
-        'subtitle': record.date.toString().substring(0, 10),
-        'status': record.result,
-      });
-      notifyListeners();
+      // UI update is handled by the snapshots listener
+      _triggerAIAnalysis();
     } catch (e, stack) {
       AppLogger.error('Failed to add imaging result', e, stack);
     }
@@ -379,6 +378,9 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(d, 'diagnosis', 'تشخيص غير مسجل'),
         'subtitle': safeDate(d),
         'status': safeString(d, 'status', 'مستقرة'),
+        'severity': safeString(d, 'severity', '-'),
+        'notes': safeString(d, 'notes', ''),
+        'doctor': safeString(d, 'doctor', 'غير محدد'), // Field might be missing in some docs
       });
 
       // 2. Medications
@@ -386,7 +388,14 @@ class HealthRecordProvider extends ChangeNotifier {
         'id': m.id,
         'title': safeString(m, 'name', 'دواء غير مسجل'),
         'subtitle': safeString(m, 'dosage', 'لا توجد جرعة'),
-        'status': safeString(m, 'frequency', '-'),
+        'status': safeString(m, 'status', 'نشط'),
+        'type': safeString(m, 'type', 'دواء عام'),
+        'dosage': safeString(m, 'dosage', '-'),
+        'frequency': safeString(m, 'frequency', '-'),
+        'startDate': safeDate(m, key1: 'startDate'),
+        'endDate': safeDate(m, key1: 'endDate', key2: 'endDate'),
+        'doctor': safeString(m, 'doctor', 'غير محدد'),
+        'notes': safeString(m, 'notes', ''),
       });
 
       // 3. Vaccinations
@@ -395,6 +404,10 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(v, 'name', 'تطعيم عام'),
         'subtitle': safeDate(v),
         'status': 'مكتمل',
+        'lotNumber': safeString(v, 'lotNumber', ''),
+        'nextDate': safeDate(v, key1: 'nextDate'),
+        'doctor': safeString(v, 'doctor', 'غير محدد'),
+        'notes': safeString(v, 'notes', ''),
       });
 
       // 4. Lab Results
@@ -403,6 +416,13 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(l, 'type', 'تحليل غير معروف'),
         'subtitle': safeDate(l),
         'status': safeString(l, 'result', 'مكتمل'),
+        'result': safeString(l, 'result', ''),
+        'referenceRange': safeString(l, 'referenceRange', ''),
+        'notes': safeString(l, 'notes', ''),
+        'labName': safeString(l, 'labName', ''),
+        'doctor': safeString(l, 'doctor', 'غير محدد'),
+        'url': safeString(l, 'fileUrl', safeString(l, 'url', '')),
+        'fileType': safeString(l, 'fileType', ''),
       });
 
       // 5. Imaging Results
@@ -411,14 +431,24 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(i, 'type', 'أشعة غير معروفة'),
         'subtitle': safeDate(i),
         'status': safeString(i, 'result', 'مكتمل'),
+        'result': safeString(i, 'result', ''),
+        'radiologistName': safeString(i, 'radiologistName', safeString(i, 'radiologist', '')),
+        'notes': safeString(i, 'notes', ''),
+        'doctor': safeString(i, 'doctor', 'غير محدد'),
+        'url': safeString(i, 'fileUrl', safeString(i, 'url', '')),
+        'fileType': safeString(i, 'fileType', ''),
       });
 
       // 6. Visits
       listenToCollection('visits', 'visits', (v) => {
         'id': v.id,
-        'title': 'زيارة: ${safeString(v, 'doctorName', 'طبيب غير مسجل')}',
+        'title': safeString(v, 'reasonForVisit', 'زيارة طبية'),
         'subtitle': safeDate(v),
-        'status': safeString(v, 'notes', 'لا توجد ملاحظات'),
+        'status': 'مكتملة',
+        'doctorName': safeString(v, 'doctorName', 'طبيب غير مسجل'),
+        'diagnosis': safeString(v, 'diagnosis', ''),
+        'treatment': safeString(v, 'treatment', ''),
+        'notes': safeString(v, 'notes', ''),
       });
 
       // 7. Allergies
@@ -432,6 +462,7 @@ class HealthRecordProvider extends ChangeNotifier {
         'treatment': safeString(a, 'treatment', '-'),
         'notes': safeString(a, 'notes', '-'),
         'status': safeString(a, 'severity', '-'),
+        'doctor': safeString(a, 'doctor', 'غير محدد'),
       });
 
       // 8. Surgeries
@@ -440,6 +471,7 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(s, 'procedure', 'عملية جراحية غير معروفة'),
         'subtitle': safeDate(s),
         'surgeonName': safeString(s, 'surgeon', '-'),
+        'doctor': safeString(s, 'surgeon', '-'),
         'hospital': safeString(s, 'hospital', '-'),
         'notes': safeString(s, 'notes', '-'),
         'status': 'مكتملة',
@@ -451,6 +483,16 @@ class HealthRecordProvider extends ChangeNotifier {
         'title': safeString(a, 'type', 'تنبيه'),
         'subtitle': safeString(a, 'message', 'لا توجد تفاصيل'),
         'date': safeDate(a),
+      });
+      
+      // 10. AI Insights
+      listenToCollection('ai_insights', 'ai_insights', (v) => {
+        'id': v.id,
+        'summary': safeString(v, 'summary', 'لا يوجد ملخص'),
+        'recommendation': safeString(v, 'recommendation', 'لا توجد توصيات'),
+        'severity': safeString(v, 'severity_level', 'low'),
+        'timestamp': safeDate(v),
+        'model': HealthInsightModel.fromJson(v.id, v.data() as Map<String, dynamic>),
       });
 
       // 10. Audit Logs
@@ -482,11 +524,11 @@ class HealthRecordProvider extends ChangeNotifier {
       // 12. Files
       listenToProfileCollection('medical_files', 'files', (f) => {
         'id': f.id,
-        'title': f['title'],
-        'subtitle': f['subtitle'],
-        'status': f['status'],
-        'type': f['type'],
-        'url': f['url'],
+        'title': safeString(f, 'title', 'ملف طبي'),
+        'subtitle': safeString(f, 'subtitle', safeDate(f)),
+        'status': safeString(f, 'status', 'مكتمل'),
+        'type': safeString(f, 'type', 'pdf'),
+        'url': safeString(f, 'url', ''),
       });
 
       AppLogger.info('Fetched real health records for profile: $currentProfileId');
@@ -518,5 +560,14 @@ class HealthRecordProvider extends ChangeNotifier {
       sub.cancel();
     }
     super.dispose();
+  }
+
+  /// Private helper to trigger AI Clinical Analysis in the background
+  void _triggerAIAnalysis() {
+    final userId = profileProvider.currentProfile?.id;
+    if (userId != null) {
+      // Run as background task to avoid blocking main thread
+      _aiService.triggerAnalysis(userId);
+    }
   }
 }

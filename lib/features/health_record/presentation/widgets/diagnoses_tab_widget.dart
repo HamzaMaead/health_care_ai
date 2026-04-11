@@ -15,39 +15,31 @@ class DiagnosesTabWidget extends StatelessWidget {
     final records = provider.getRecords('diagnoses');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 120.0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), // Exact height of BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'التشخيصات الدائمة',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.local_hospital, color: AppTheme.subtitleColor),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (records.isEmpty)
             const Center(child: Text('لا توجد تشخيصات مسجلة'))
           else
-            ...records.map((record) => Padding(
-              padding: const EdgeInsets.only(bottom: 12.0),
-              child: _buildDiagnosisCard(
-                context: context,
-                id: record['id'] ?? '',
-                title: record['title'] ?? '',
-                date: record['subtitle'] ?? record['timestamp']?.toString().substring(0, 16) ?? '',
-                doctor: record['doctor'] ?? 'غير محدد',
-                status: record['status'] ?? 'مستقرة',
-                notes: record['notes'] ?? '',
-                statusColor: record['status'] == 'حرجة' ? Colors.red : AppTheme.emeraldGreen,
-                iconEmoji: record['iconEmoji'] ?? '📋',
-              ),
-            )),
+            ...records.map((record) {
+              final status = record['status'] ?? 'مستقرة';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12.0),
+                child: _buildDiagnosisCard(
+                  context: context,
+                  id: record['id'] ?? '',
+                  title: record['title'] ?? '',
+                  date: record['subtitle'] ?? 'تاريخ غير محدد',
+                  doctor: record['doctor'] ?? 'غير محدد',
+                  status: status,
+                  notes: record['notes'] ?? '',
+                  severity: record['severity'] ?? 'متوسطة',
+                  statusColor: _getStatusColor(status),
+                  iconEmoji: record['iconEmoji'] ?? '📋',
+                ),
+              );
+            }),
           const SizedBox(height: 24),
           ElevatedButton(
             onPressed: () => context.push('/add_diagnosis'),
@@ -61,6 +53,21 @@ class DiagnosesTabWidget extends StatelessWidget {
     );
   }
 
+  Color _getStatusColor(String status) {
+    switch (status) {
+      case 'حرجة':
+        return Colors.red;
+      case 'مستقرة':
+        return AppTheme.emeraldGreen;
+      case 'متعافي':
+        return Colors.blue;
+      case 'تحت المراقبة':
+        return Colors.orange;
+      default:
+        return AppTheme.emeraldGreen;
+    }
+  }
+
   Widget _buildDiagnosisCard({
     required BuildContext context,
     required String id,
@@ -69,6 +76,7 @@ class DiagnosesTabWidget extends StatelessWidget {
     required String doctor,
     required String status,
     required String notes,
+    required String severity,
     required Color statusColor,
     required String iconEmoji,
   }) {
@@ -80,38 +88,23 @@ class DiagnosesTabWidget extends StatelessWidget {
       iconEmoji: iconEmoji,
       details: {
         'تاريخ التشخيص': date,
+        'درجة الخطورة': severity,
         'الطبيب المعالج': doctor,
-        'الملاحظات': notes,
+        if (notes.isNotEmpty) 'الملاحظات': notes,
       },
       onEdit: () {
-        showDialog(
-          context: context,
-          builder: (context) {
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.9,
-                  ),
-                  child: AddDiagnosisScreen(
-                    isEditing: true,
-                    initialData: {
-                      'id': id,
-                      'title': title,
-                      'date': date,
-                      'doctor': doctor,
-                      'status': status,
-                      'notes': notes,
-                    },
-                  ),
-                ),
-              ),
-            );
+        context.push('/add_diagnosis', extra: {
+          'isEditing': true,
+          'initialData': {
+            'id': id,
+            'title': title,
+            'date': date,
+            'doctor': doctor,
+            'status': status,
+            'notes': notes,
+            'severity': severity,
           },
-        );
+        });
       },
       onDelete: () {
         context.read<HealthRecordProvider>().deleteRecord('diagnoses', id);

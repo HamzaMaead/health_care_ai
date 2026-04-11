@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/utils/safe_image_provider.dart';
 import '../../../../core/providers/profile_provider.dart';
 
 class SettingsMenuScreen extends StatelessWidget {
@@ -89,7 +91,10 @@ class SettingsMenuScreen extends StatelessWidget {
           CircleAvatar(
             radius: 40,
             backgroundColor: AppTheme.azureBlue.withValues(alpha: 0.1),
-            child: const Icon(Icons.person, size: 50, color: AppTheme.azureBlue),
+            backgroundImage: SafeImage.avatarImage(profile?.photoUrl),
+            child: profile?.photoUrl == null || SafeImage.avatarImage(profile?.photoUrl) == null
+                ? const Icon(Icons.person, size: 50, color: AppTheme.azureBlue)
+                : null,
           ),
           const SizedBox(width: 16),
           Expanded(

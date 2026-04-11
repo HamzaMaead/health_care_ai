@@ -1,5 +1,4 @@
 
-
 class AuditLogModel {
   final String id;
   final String userId;
@@ -7,7 +6,7 @@ class AuditLogModel {
   final String title;
   final String details;
   final DateTime time;
-  final String type; // view, update, share, security
+  final String action; // view, update, share, security
 
   AuditLogModel({
     required this.id,
@@ -16,7 +15,7 @@ class AuditLogModel {
     required this.title,
     required this.details,
     required this.time,
-    required this.type,
+    required this.action,
   });
 
   Map<String, dynamic> toMap() {
@@ -24,7 +23,7 @@ class AuditLogModel {
       'userId': userId,
       'profileId': profileId,
       'time': time.toIso8601String(),
-      'type': type,
+      'action': action,
       'title': title,
       'details': details,
     };
@@ -37,7 +36,7 @@ class AuditLogModel {
         userId: map['userId'] ?? '',
         profileId: map['profileId'] ?? '',
         time: map['time'] != null ? DateTime.parse(map['time']) : DateTime.now(),
-        type: map['type'] ?? 'info',
+        action: map['action'] ?? map['type'] ?? 'info',
         title: map['title'] ?? '',
         details: map['details'] ?? '',
       );
@@ -47,7 +46,7 @@ class AuditLogModel {
         userId: map['userId'] ?? '',
         profileId: map['profileId'] ?? '',
         time: DateTime.now(),
-        type: map['type'] ?? 'error',
+        action: map['action'] ?? map['type'] ?? 'error',
         title: 'خطأ تشفير',
         details: 'تعذر فك تشفير البيانات',
       );

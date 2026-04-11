@@ -5,7 +5,11 @@ import 'package:provider/provider.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/surgery_model.dart';
 import '../../../models/surgery_repository.dart';
-
+import '../../../../core/widgets/searchable_dropdown.dart';
+import '../../../models/user_repository.dart';
+import '../../../models/reference_data_repository.dart';
+import '../../../models/user_model.dart';
+import '../../../../core/utils/app_logger.dart';
 
 class AddSurgeryScreen extends StatefulWidget {
   final bool isEditing;
@@ -23,19 +27,28 @@ class AddSurgeryScreen extends StatefulWidget {
 
 class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
   final _formKey = GlobalKey<FormState>();
-
-  final _procedureNameController = TextEditingController();
-  final _surgeonNameController = TextEditingController();
   final _notesController = TextEditingController();
+  final _hospitalController = TextEditingController();
 
+  String? _procedureName;
+  String? _surgeonName;
   DateTime? _procedureDate;
+
+  List<String> _procedureNames = [];
+  List<String> _doctorNames = [];
+  bool _isDataLoading = true;
+
+  final _refRepo = ReferenceDataRepository();
+  final _userRepo = UserRepository();
 
   @override
   void initState() {
     super.initState();
+    _loadReferenceData();
     if (widget.isEditing && widget.initialData != null) {
-      _procedureNameController.text = widget.initialData!['procedureName'] ?? '';
-      _surgeonNameController.text = widget.initialData!['surgeonName'] ?? '';
+      _procedureName = widget.initialData!['procedureName'] ?? '';
+      _surgeonName = widget.initialData!['surgeonName'] ?? '';
+      _hospitalController.text = widget.initialData!['hospital'] ?? '';
       _notesController.text = widget.initialData!['notes'] ?? '';
 
       final dateStr = widget.initialData!['date']?.toString();
@@ -54,11 +67,30 @@ class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
     }
   }
 
+  Future<void> _loadReferenceData() async {
+    try {
+      final results = await Future.wait([
+        _refRepo.getSurgeryNames(),
+        _userRepo.getDoctors(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _procedureNames = results[0] as List<String>;
+          _doctorNames = (results[1] as List<UserModel>).map((u) => u.name).toList();
+          _isDataLoading = false;
+        });
+      }
+    } catch (e) {
+      AppLogger.error('Error loading reference data for surgery', e);
+      if (mounted) setState(() => _isDataLoading = false);
+    }
+  }
+
   @override
   void dispose() {
-    _procedureNameController.dispose();
-    _surgeonNameController.dispose();
     _notesController.dispose();
+    _hospitalController.dispose();
     super.dispose();
   }
 
@@ -83,7 +115,9 @@ class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
         title: Text(widget.isEditing ? 'تعديل عملية / إجراء' : 'إضافة عملية / إجراء'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: _isDataLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
@@ -92,13 +126,15 @@ class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
             children: [
               _buildSectionTitle('معلومات العملية'),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _procedureNameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم العملية أو الإجراء',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.medical_information),
-                ),
+              SearchableDropdown(
+                hintText: 'اسم العملية أو الإجراء',
+                value: _procedureName,
+                items: _procedureNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _procedureName = val);
+                },
                 validator: (val) => InputValidators.validateRequired(val, 'اسم العملية'),
               ),
               const SizedBox(height: 16),
@@ -128,12 +164,23 @@ class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
               const SizedBox(height: 24),
               _buildSectionTitle('تفاصيل إضافية'),
               const SizedBox(height: 16),
+              SearchableDropdown(
+                hintText: 'اسم الطبيب / الجراح (اختياري)',
+                value: _surgeonName,
+                items: _doctorNames,
+                itemAsString: (String item) => item,
+                allowAdd: true,
+                onChanged: (val) {
+                  setState(() => _surgeonName = val);
+                },
+              ),
+              const SizedBox(height: 16),
               TextFormField(
-                controller: _surgeonNameController,
+                controller: _hospitalController,
                 decoration: const InputDecoration(
-                  labelText: 'اسم الطبيب / الجراح (اختياري)',
+                  labelText: 'المستشفى / المركز الطبي (اختياري)',
                   border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
+                  prefixIcon: Icon(Icons.local_hospital),
                 ),
               ),
               const SizedBox(height: 16),
@@ -161,31 +208,25 @@ class _AddSurgeryScreenState extends State<AddSurgeryScreen> {
                     final model = SurgeryModel(
                       id: modelId,
                       healthRecordId: 'hr_${currentProfile.id}',
-                      procedure: _procedureNameController.text.trim(),
+                      procedure: _procedureName?.trim() ?? '',
                       date: _procedureDate!,
-                      surgeon: _surgeonNameController.text.trim(),
-                      hospital: '',
+                      surgeon: _surgeonName?.trim() ?? '',
+                      hospital: _hospitalController.text.trim(),
                       notes: _notesController.text.trim(),
                     );
 
                     if (widget.isEditing) {
                       await SurgeryRepository().update(model);
-                      hrProvider.updateRecord('surgeries', modelId, {
-                        'id': modelId,
-                        'title': model.procedure,
-                        'subtitle': model.date.toString().substring(0, 10),
-                        'surgeonName': model.surgeon,
-                        'hospital': model.hospital,
-                        'status': 'معدّلة',
-                      });
                     } else {
                       await hrProvider.addSurgery(model);
                     }
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل العملية بنجاح' : 'تم حفظ العملية بنجاح')),
-                    );
-                    Navigator.pop(context);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل العملية بنجاح' : 'تم حفظ العملية بنجاح')),
+                      );
+                      Navigator.pop(context);
+                    }
                   } else if (_procedureDate == null) {
                     setState(() {});
                   }

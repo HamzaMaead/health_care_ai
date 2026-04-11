@@ -32,7 +32,12 @@ class PromptDocumentModel {
       prompt: map['prompt'] ?? '',
       response: map['response'],
       status: map['status'] != null ? Map<String, dynamic>.from(map['status']) : null,
-      timestamp: (map['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      timestamp: () {
+        final dynVal = map['timestamp'];
+        if (dynVal == null) return DateTime.now();
+        if (dynVal is Timestamp) return dynVal.toDate();
+        return DateTime.tryParse(dynVal.toString()) ?? DateTime.now();
+      }(),
     );
   }
   

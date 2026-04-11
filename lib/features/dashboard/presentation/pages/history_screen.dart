@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/widgets/bottom_nav_bar.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/measurements_provider.dart';
@@ -10,6 +9,7 @@ import 'package:health_care_ai/features/models/biometric_reading_model.dart';
 import '../../../../core/services/pdf_export_service.dart';
 import '../../../../core/providers/profile_provider.dart';
 import '../../../analytics/providers/ai_insights_provider.dart';
+
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
 
@@ -31,13 +31,13 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('السجل والتحليلات', style: TextStyle(color: Colors.black)),
-        backgroundColor: Colors.white,
+        title: Text('السجل والتحليلات', style: TextStyle(color: Theme.of(context).colorScheme.onSurface)),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_forward, color: Colors.black),
+          icon: Icon(Icons.arrow_forward, color: Theme.of(context).colorScheme.onSurface),
           onPressed: () {
             try {
               if (context.canPop()) {
@@ -46,7 +46,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                 context.go('/');
               }
             } catch (e) {
-              // Fallback if go_router throws 'There is nothing to pop'
               context.go('/');
             }
           },
@@ -54,7 +53,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppTheme.azureBlue,
-          unselectedLabelColor: Colors.grey,
+          unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
           indicatorColor: AppTheme.azureBlue,
           tabs: const [
             Tab(text: 'السجل الزمني'),
@@ -70,6 +69,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        heroTag: 'history_export_pdf_fab',
         onPressed: () async {
           final profile = context.read<ProfileProvider>().currentProfile;
           if (profile == null) {
@@ -79,7 +79,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
           final readings = context.read<MeasurementsProvider>().allMeasurements;
           final insights = context.read<AiInsightsProvider>().historicalInsights;
 
-          // Shows an implicit small loader or natively locks until share pops
           await PdfExportService().generatePatientReport(
             profile: profile,
             readings: readings,
@@ -90,11 +89,8 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
         tooltip: 'تصدير التقرير الشامل (PDF)',
         child: const Icon(Icons.picture_as_pdf, color: Colors.white),
       ),
-      extendBody: true,
-      bottomNavigationBar: const BottomNavBar(currentIndex: 2),
     );
   }
-
 
   List<BiometricReadingModel> get _filteredRecords {
     final provider = context.watch<MeasurementsProvider>();
@@ -123,7 +119,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                     if (m.type.isNotEmpty) filterTypes.add(m.type);
                   }
                   
-                  // Ensure _selectedFilter is valid
                   if (!filterTypes.contains(_selectedFilter)) {
                     _selectedFilter = 'الكل';
                   }
@@ -154,7 +149,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
           child: records.isEmpty
               ? const Center(child: Text('لا توجد سجلات'))
               : ListView.separated(
-                  padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120),
+                  padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120), // Exact height of BottomNavBar
                   itemCount: records.length,
                   separatorBuilder: (context, index) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
@@ -171,14 +166,14 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
     
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardTheme.color,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: const [
+        border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: 0.1)),
+        boxShadow: [
           BoxShadow(
-            color: Colors.black12,
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 2,
-            offset: Offset(0, 1),
+            offset: const Offset(0, 1),
           ),
         ],
       ),
@@ -224,7 +219,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                     children: [
                       Text(
                         'القيمة المسجلة:',
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -232,13 +227,13 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                         style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: isAbnormal ? Colors.red : Colors.black),
+                            color: isAbnormal ? Colors.red : Theme.of(context).colorScheme.onSurface),
                       ),
                       if (record.mealContext != null) ...[
                         const SizedBox(height: 8),
                         Text(
                           'حالة الوجبة:',
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                         ),
                         Text(record.mealContext!),
                       ],
@@ -246,7 +241,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                         const SizedBox(height: 8),
                         Text(
                           'النبض:',
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                         ),
                         Text(record.pulse!),
                       ],
@@ -254,14 +249,14 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                         const SizedBox(height: 8),
                         Text(
                           'طريقة القياس:',
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                         ),
                         Text(record.measurementMethod!),
                       ],
                       const SizedBox(height: 8),
                       Text(
                         'ملاحظات المريض:',
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                       ),
                       const Text('صائم منذ 8 ساعات.'),
                     ],
@@ -345,11 +340,10 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120),
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 160), // Clear 120px BottomNavBar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // AI Summary Card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -379,7 +373,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
             ),
           ),
           const SizedBox(height: 24),
-          // Time range selector
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
@@ -391,7 +384,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
               ],
             ),
           const SizedBox(height: 32),
-          // Chart Section
           _buildChartSection(),
         ],
       ),
@@ -455,13 +447,10 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
       );
     }
 
-    // 2. Compute averages/max/min
-    // Note: This assumes numerical values exist in a format like '140/90 mmHg' or '110 mg/dL'
     List<double> values = [];
     for (var record in chartData) {
-      String valStr = record.value.toString().split(' ')[0]; // Basic parsing for demo
+      String valStr = record.value.toString().split(' ')[0];
       if (valStr.contains('/')) {
-        // Just take systolic for simple graph demo if it's BP
         valStr = valStr.split('/')[0];
       }
       double? val = double.tryParse(valStr);
@@ -476,7 +465,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
 
     return Column(
       children: [
-        // Stats Row
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
@@ -486,14 +474,13 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
           ],
         ),
         const SizedBox(height: 24),
-        // Line Chart
         Container(
           height: 250,
           padding: const EdgeInsets.only(right: 16, left: 8, top: 16, bottom: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: Theme.of(context).cardTheme.color,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
+            border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: 0.1)),
           ),
           child: LineChart(
             LineChartData(
@@ -518,7 +505,6 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                     reservedSize: 30,
                     interval: 1,
                     getTitlesWidget: (value, meta) {
-                      // Mocking X axis as days
                       return SideTitleWidget(
                         meta: meta,
                         child: Text(

@@ -1,16 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
 import 'package:provider/provider.dart';
-import '../../../../core/providers/health_record_provider.dart';
+import '../../../../core/providers/audit_log_provider.dart';
+import '../../../models/audit_log_model.dart';
 
-class AuditLogScreen extends StatelessWidget {
+class AuditLogScreen extends StatefulWidget {
   const AuditLogScreen({super.key});
 
   @override
+  State<AuditLogScreen> createState() => _AuditLogScreenState();
+}
+
+class _AuditLogScreenState extends State<AuditLogScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AuditLogProvider>().fetchLogs();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final provider = context.watch<HealthRecordProvider>();
-    final logs = provider.getRecords('audit_logs');
+    final provider = context.watch<AuditLogProvider>();
+    final logs = provider.logs;
 
     return Scaffold(
       appBar: const MainAppBar(
@@ -19,17 +34,22 @@ class AuditLogScreen extends StatelessWidget {
       body: Column(
         children: [
           _buildFilterBar(context),
-          if (logs.isEmpty)
+          if (provider.isLoading)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (logs.isEmpty)
             const Expanded(child: Center(child: Text('لا توجد سجلات نشاط مسجلة')))
           else
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.all(16.0),
-                itemCount: logs.length,
-                separatorBuilder: (context, index) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  return _buildLogCard(context, Map<String, String>.from(logs[index]));
-                },
+              child: RefreshIndicator(
+                onRefresh: () => provider.fetchLogs(),
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16.0),
+                  itemCount: logs.length,
+                  separatorBuilder: (context, index) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    return _buildLogCard(context, logs[index]);
+                  },
+                ),
               ),
             ),
         ],
@@ -40,7 +60,7 @@ class AuditLogScreen extends StatelessWidget {
   Widget _buildFilterBar(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      color: AppTheme.pureWhite,
+      color: Theme.of(context).cardTheme.color,
       child: Row(
         children: [
           Expanded(
@@ -63,11 +83,11 @@ class AuditLogScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLogCard(BuildContext context, Map<String, String> log) {
+  Widget _buildLogCard(BuildContext context, AuditLogModel log) {
     IconData icon;
     Color color;
 
-    switch (log['type']) {
+    switch (log.action) {
       case 'view':
         icon = Icons.visibility;
         color = AppTheme.azureBlue;
@@ -86,13 +106,13 @@ class AuditLogScreen extends StatelessWidget {
         break;
       default:
         icon = Icons.info_outline;
-        color = AppTheme.subtitleColor;
+        color = Theme.of(context).colorScheme.onSurfaceVariant;
     }
 
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
+        side: BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: 0.1)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
@@ -114,19 +134,19 @@ class AuditLogScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          log['title']!,
+                          log.title,
                           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
                         ),
                       ),
                       Text(
-                        log['time']!,
+                        DateFormat('yyyy/MM/dd HH:mm').format(log.time),
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    log['details']!,
+                    log.details,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 ],

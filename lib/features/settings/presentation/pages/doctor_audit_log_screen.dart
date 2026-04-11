@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
-
+import '../../../../core/providers/audit_log_provider.dart';
+import '../../../models/audit_log_model.dart';
 
 class DoctorAuditLogScreen extends StatefulWidget {
   const DoctorAuditLogScreen({super.key});
@@ -14,64 +17,28 @@ class _DoctorAuditLogScreenState extends State<DoctorAuditLogScreen> {
   String _selectedDateFilter = 'الكل';
   String _selectedTypeFilter = 'الكل';
 
-  final List<Map<String, dynamic>> _auditLogs = [
-    {
-      'type': 'عرض سجل',
-      'title': 'عرض سجل المريض',
-      'details': 'تم عرض الملف الطبي لـ "يوسف أحمد".',
-      'timestamp': '2025-03-27 10:15 ص',
-      'icon': Icons.visibility,
-      'color': AppTheme.azureBlue,
-      'dateObj': DateTime.now(),
-    },
-    {
-      'type': 'تعديل بيانات',
-      'title': 'تحديث الملف الشخصي',
-      'details': 'تم تحديث رقم الهاتف والبريد الإلكتروني للعيادة.',
-      'timestamp': '2025-03-26 09:30 ص',
-      'icon': Icons.edit,
-      'color': Colors.orange,
-      'dateObj': DateTime.now().subtract(const Duration(days: 1)),
-    },
-    {
-      'type': 'تسجيل الدخول',
-      'title': 'تسجيل دخول ناجح',
-      'details': 'تم تسجيل الدخول من جهاز جديد (iPad Pro).',
-      'timestamp': '2025-03-25 08:45 م',
-      'icon': Icons.login,
-      'color': AppTheme.emeraldGreen,
-      'dateObj': DateTime.now().subtract(const Duration(days: 2)),
-    },
-    {
-      'type': 'إضافة تشخيص',
-      'title': 'إضافة تقرير طبي',
-      'details': 'تمت إضافة تشخيص جديد في ملف المريض "ليلى محمد".',
-      'timestamp': '2025-03-20 11:20 ص',
-      'icon': Icons.note_add,
-      'color': AppTheme.azureBlue,
-      'dateObj': DateTime.now().subtract(const Duration(days: 7)),
-    },
-    {
-      'type': 'عرض الاستجابة السريعة',
-      'title': 'مسح رمز QR',
-      'details': 'تم إجراء مسح لرمز مريض للوصول السريع إلى طوارئ سجلاته.',
-      'timestamp': '2025-03-15 02:10 م',
-      'icon': Icons.qr_code_scanner,
-      'color': Colors.purple,
-      'dateObj': DateTime.now().subtract(const Duration(days: 12)),
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AuditLogProvider>().fetchLogs();
+    });
+  }
 
-  List<Map<String, dynamic>> get _filteredLogs {
-    return _auditLogs.where((log) {
+  List<AuditLogModel> get _filteredLogs {
+    final provider = context.watch<AuditLogProvider>();
+    return provider.logs.where((log) {
       // Type Filter
-      if (_selectedTypeFilter != 'الكل' && log['type'] != _selectedTypeFilter) {
-        return false;
+      if (_selectedTypeFilter != 'الكل') {
+        // Map localized names to action keys if needed, or just compare title/action
+        if (log.title != _selectedTypeFilter && log.action != _selectedTypeFilter) {
+          return false;
+        }
       }
       
       // Date Filter
       if (_selectedDateFilter != 'الكل') {
-        final DateTime logDate = log['dateObj'];
+        final DateTime logDate = log.time;
         final DateTime now = DateTime.now();
         final difference = now.difference(logDate).inDays;
         
@@ -139,6 +106,7 @@ class _DoctorAuditLogScreenState extends State<DoctorAuditLogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<AuditLogProvider>();
     final filtered = _filteredLogs;
 
     return Scaffold(
@@ -151,7 +119,9 @@ class _DoctorAuditLogScreenState extends State<DoctorAuditLogScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: provider.isLoading 
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
         children: [
           if (_selectedDateFilter != 'الكل' || _selectedTypeFilter != 'الكل')
             Container(
@@ -181,80 +151,113 @@ class _DoctorAuditLogScreenState extends State<DoctorAuditLogScreen> {
               ),
             ),
           Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.history, size: 80, color: Colors.grey.shade400),
-                        const SizedBox(height: 16),
-                        Text('لا توجد سجلات مطابقة للبحث.', style: Theme.of(context).textTheme.bodyLarge),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16.0),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final log = filtered[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12.0),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+            child: RefreshIndicator(
+              onRefresh: () => provider.fetchLogs(),
+              child: filtered.isEmpty
+                  ? Center(
+                      child: ListView( // Wrap in ListView for RefreshIndicator to work
+                        shrinkWrap: true,
+                        children: [
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              CircleAvatar(
-                                backgroundColor: log['color'].withOpacity(0.1),
-                                child: Icon(log['icon'], color: log['color']),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          log['type'],
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                        ),
-                                        Text(
-                                          log['timestamp'].split(' ')[0], // Extract just the date part for small space if needed
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'النشاط: ${log['type']}',
-                                      style: TextStyle(color: log['color'], fontWeight: FontWeight.bold, fontSize: 12),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      log['details'],
-                                      style: Theme.of(context).textTheme.bodyMedium,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      log['timestamp'],
-                                      style: Theme.of(context).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              Icon(Icons.history, size: 80, color: Colors.grey.shade400),
+                              const SizedBox(height: 16),
+                              Text('لا توجد سجلات مطابقة للبحث.', style: Theme.of(context).textTheme.bodyLarge),
                             ],
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16.0),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) {
+                        final log = filtered[index];
+                        IconData icon;
+                        Color color;
+
+                        switch (log.action) {
+                          case 'view':
+                            icon = Icons.visibility;
+                            color = AppTheme.azureBlue;
+                            break;
+                          case 'update':
+                            icon = Icons.edit;
+                            color = Colors.orange;
+                            break;
+                          case 'share':
+                            icon = Icons.share;
+                            color = Colors.purple;
+                            break;
+                          case 'security':
+                            icon = Icons.security;
+                            color = AppTheme.emeraldGreen;
+                            break;
+                          default:
+                            icon = Icons.info_outline;
+                            color = AppTheme.emeraldGreen;
+                        }
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12.0),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: 0.1)),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: color.withOpacity(0.1),
+                                  child: Icon(icon, color: color),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            log.title,
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                          ),
+                                          Text(
+                                            DateFormat('yyyy/MM/dd').format(log.time),
+                                            style: Theme.of(context).textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'النشاط: ${log.title}',
+                                        style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        log.details,
+                                        style: Theme.of(context).textTheme.bodyMedium,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        DateFormat('yyyy/MM/dd HH:mm').format(log.time),
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
         ],
       ),

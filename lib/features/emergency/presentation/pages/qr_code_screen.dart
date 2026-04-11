@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/medical_card.dart';
+import '../../../../core/providers/profile_provider.dart';
+import '../../../../core/services/sharing_service.dart';
+import '../../../models/shared_session_model.dart';
 
 class QRCodeScreen extends StatefulWidget {
   const QRCodeScreen({super.key});
@@ -15,11 +19,47 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
   bool _shareLocation = false;
   int _remainingSeconds = 1800; // 30 minutes
   Timer? _timer;
+  SharedSessionModel? _emergencySession;
+  bool _isCreatingSession = false;
 
   @override
   void initState() {
     super.initState();
     _startTimer();
+    _createEmergencySession();
+  }
+
+  Future<void> _createEmergencySession() async {
+    final profile = context.read<ProfileProvider>().currentProfile;
+    if (profile == null) return;
+
+    setState(() => _isCreatingSession = true);
+
+    try {
+      final session = await SharingService().createSharingSession(
+        patientId: profile.id,
+        selectedModules: [
+          'diagnoses',
+          'medications',
+          'allergies',
+          'measurements',
+          'ai_insights'
+        ],
+        expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+        shareType: ShareType.full, // Full emergency access
+      );
+
+      if (mounted) {
+        setState(() {
+          _emergencySession = session;
+          _isCreatingSession = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isCreatingSession = false);
+      }
+    }
   }
 
   @override
@@ -48,9 +88,11 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final profile = context.watch<ProfileProvider>().currentProfile;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('رمز الاستجابة السريعة'), // QR Code
+        title: const Text('رمز الاستجابة السريعة للطوارئ'), // Emergency QR Code
         backgroundColor: AppTheme.softCrimson,
         foregroundColor: Colors.white,
       ),
@@ -60,12 +102,12 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'يرجى من فرق الطوارئ مسح هذا الرمز للوصول إلى الملخص الطبي.', // Instruction for emergency teams
+              'يرجى من فرق الطوارئ مسح هذا الرمز للوصول الفوري إلى ملفك الطبي الضروري.', // Instruction for emergency teams
               style: TextStyle(fontSize: 16),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
-            _buildQRDisplay(context),
+            _buildQRDisplay(context, profile),
             const SizedBox(height: 32),
             _buildLocationToggle(context),
           ],
@@ -74,19 +116,36 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
     );
   }
 
-  Widget _buildQRDisplay(BuildContext context) {
-    // Medical information to be encoded in the QR code
-    String qrData = '''معلومات الطوارئ الطبية
---------------------
-فصيلة الدم: O+
-الحساسية: البنسلين (مهدد للحياة)، الفول السوداني
-التاريخ الطبي: ارتفاع ضغط الدم، السكري من النوع الثاني
-جهات الاتصال: https://healthcare-ai.app/emg/12345''';
-
-    if (_shareLocation) {
-      // Dummy coordinates used for simulation purposes until real GPS is connected
-      qrData += '\nالموقع الجغرافي: https://maps.google.com/?q=24.7136,46.6753';
+  Widget _buildQRDisplay(BuildContext context, dynamic profile) {
+    if (profile == null) {
+      return const Center(child: Text('يرجى اختيار ملف شخصي أولاً'));
     }
+
+    if (_isCreatingSession) {
+      return const SizedBox(
+        height: 300,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_emergencySession == null) {
+      return SizedBox(
+        height: 300,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text('فشل في إنشاء رمز الطوارئ'),
+            TextButton(
+              onPressed: _createEmergencySession,
+              child: const Text('إعادة المحاولة'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Use the dynamic token from the session we just created
+    String qrData = 'https://healthcare-ai.app/share?token=${_emergencySession!.token}';
 
     return MedicalCard(
       child: Column(
@@ -106,7 +165,12 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
               errorCorrectionLevel: QrErrorCorrectLevel.M,
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          Text(
+            profile.name,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          const Divider(height: 24),
           // Code validity indicator (visual)
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -129,7 +193,7 @@ class _QRCodeScreenState extends State<QRCodeScreen> {
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: _remainingSeconds / 1800.0, // Remaining progress
-                  backgroundColor: Colors.grey,
+                  backgroundColor: Colors.grey.shade200,
                   valueColor: AlwaysStoppedAnimation<Color>(
                     _remainingSeconds > 300 ? AppTheme.emeraldGreen : AppTheme.softCrimson,
                   ),

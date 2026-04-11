@@ -130,7 +130,7 @@ class _ShareDataScreenState extends State<ShareDataScreen> {
         : const Duration(hours: 72);
     final expiresAt = DateTime.now().add(duration);
 
-    final session = await SharingService().createShareSession(
+    final session = await SharingService().createSharingSession(
       patientId: patientId,
       selectedModules: selectedList,
       expiresAt: expiresAt,

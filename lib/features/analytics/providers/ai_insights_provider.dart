@@ -76,18 +76,44 @@ class AiInsightsProvider extends ChangeNotifier {
       AppLogger.error('Error listening to ai_insights', e, StackTrace.current);
     });
 
-    // 3. Stream 'gemini_prompts' solely to deduce 'isAiThinking' state
-    // If there's an active prompt document that hasn't been cleaned up by the service, AI is thinking.
+    // 3. Stream 'gemini_prompts' to deduce 'isAiThinking' state
+    // We only consider it "thinking" if the prompt is fresh (e.g., created in the last 2 minutes)
     _promptsSubscription = _firestore
         .collection('gemini_prompts')
         .where('userId', isEqualTo: userId)
         .snapshots()
         .listen((snapshot) {
       
-      final thinking = snapshot.docs.isNotEmpty;
-      if (_isAiThinking != thinking) {
-        _isAiThinking = thinking;
+      final now = DateTime.now();
+      bool isActuallyThinking = false;
+      
+      for (var doc in snapshot.docs) {
+        final data = doc.data();
+        final timestamp = data['timestamp'];
+        DateTime? promptTime;
+        
+        if (timestamp is Timestamp) {
+          promptTime = timestamp.toDate();
+        } else if (timestamp is String) {
+          promptTime = DateTime.tryParse(timestamp);
+        }
+        
+        // If the prompt is less than 2 minutes old, assume AI is still working
+        if (promptTime != null && now.difference(promptTime).inMinutes < 2) {
+          isActuallyThinking = true;
+          break;
+        } else if (promptTime != null) {
+          // Clean up stale prompt if it's way too old (e.g., > 10 mins) to keep DB clean
+          if (now.difference(promptTime).inMinutes > 10) {
+            _firestore.collection('gemini_prompts').doc(doc.id).delete();
+          }
+        }
+      }
+
+      if (_isAiThinking != isActuallyThinking) {
+        _isAiThinking = isActuallyThinking;
         notifyListeners();
+        if (_isAiThinking) AppLogger.info('AI is currently processing new data...');
       }
     }, onError: (e) {
       AppLogger.error('Error listening to thinking state via gemini_prompts', e, StackTrace.current);
@@ -115,7 +141,9 @@ class AiInsightsProvider extends ChangeNotifier {
       id: insight.hashCode,
       title: 'تنبيه صحي هام - ذكاء اصطناعي',
       body: insight.recommendation,
+      type: 'ai_alert',
       payload: 'ai_insight_${insight.id}',
+      extraData: {'insightId': insight.id},
     );
   }
 

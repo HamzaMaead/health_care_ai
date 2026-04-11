@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/bottom_nav_bar.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/reminders_provider.dart';
@@ -36,13 +35,13 @@ class _RemindersScreenState extends State<RemindersScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('التذكيرات', style: TextStyle(color: Colors.black)),
-        backgroundColor: Colors.white,
+        title: const Text('التذكيرات'),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_forward, color: Colors.black),
+          icon: const Icon(Icons.arrow_forward),
           onPressed: () {
             if (context.canPop()) {
               context.pop();
@@ -54,7 +53,7 @@ class _RemindersScreenState extends State<RemindersScreen>
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppTheme.azureBlue,
-          unselectedLabelColor: Colors.grey,
+          unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
           indicatorColor: AppTheme.azureBlue,
           tabs: const [
             Tab(text: 'اليوم'),
@@ -71,14 +70,15 @@ class _RemindersScreenState extends State<RemindersScreen>
           _buildRemindersList(statusTab: 'completed'),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => context.push('/add_reminder'),
-        backgroundColor: AppTheme.azureBlue,
-        child: const Icon(Icons.add, color: Colors.white),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 100), // Height enough to clear the 120px bar comfortably
+        child: FloatingActionButton(
+          heroTag: 'reminders_fab',
+          onPressed: () => context.push('/add_reminder'),
+          backgroundColor: AppTheme.azureBlue,
+          child: const Icon(Icons.add, color: Colors.white),
+        ),
       ),
-      extendBody: true,
-      bottomNavigationBar:
-          const BottomNavBar(currentIndex: 3), // Reminders is index 4
     );
   }
 
@@ -129,10 +129,10 @@ class _RemindersScreenState extends State<RemindersScreen>
           child: records.isEmpty
               ? const Center(child: Text('لا توجد تذكيرات'))
               : ListView.separated(
-                  padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120),
-                  itemCount: records.length,
+                  padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120), // Exact height of BottomNavBar
                   separatorBuilder: (context, index) =>
                       const SizedBox(height: 12),
+                  itemCount: records.length,
                   itemBuilder: (context, index) {
                     return _buildReminderCard(records[index], statusTab);
                   },
@@ -148,14 +148,14 @@ class _RemindersScreenState extends State<RemindersScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardTheme.color,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: const [
+        border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: 0.1)),
+        boxShadow: [
           BoxShadow(
-            color: Colors.black12,
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 2,
-            offset: Offset(0, 1),
+            offset: const Offset(0, 1),
           ),
         ],
       ),
@@ -176,13 +176,13 @@ class _RemindersScreenState extends State<RemindersScreen>
           style: TextStyle(
             fontWeight: FontWeight.bold,
             decoration: isCompleted ? TextDecoration.lineThrough : null,
-            color: isCompleted ? Colors.grey : Colors.black,
+            color: isCompleted ? Colors.grey : Theme.of(context).colorScheme.onSurface,
             fontSize: 16,
           ),
         ),
         subtitle: Text(
           record['time'],
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         trailing: currentTab == 'completed' || isCompleted
             ? IconButton(
@@ -288,7 +288,7 @@ class _RemindersScreenState extends State<RemindersScreen>
             width: 120,
             child: Text(
               label,
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
             ),
           ),
           Expanded(
