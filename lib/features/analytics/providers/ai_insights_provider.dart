@@ -26,6 +26,23 @@ class AiInsightsProvider extends ChangeNotifier {
     _initListeners();
   }
 
+  Future<void> requestManualRefresh() async {
+    final userId = profileProvider.currentProfile?.id;
+    if (userId == null) return;
+    
+    _isAiThinking = true;
+    notifyListeners();
+    
+    try {
+      await GeminiAnalyticsService().triggerAnalysis(userId);
+      AppLogger.info('Manual AI analysis requested for $userId');
+    } catch (e) {
+      _isAiThinking = false;
+      notifyListeners();
+      AppLogger.error('Failed to request manual AI analysis', e);
+    }
+  }
+
   void update(ProfileProvider newProfile) {
     if (newProfile.currentProfile?.id != profileProvider.currentProfile?.id) {
       _initListeners();

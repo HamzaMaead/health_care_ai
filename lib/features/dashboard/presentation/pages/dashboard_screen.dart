@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:fl_chart/fl_chart.dart';
 import '../../../../core/theme/app_theme.dart';
+
 import '../../../../core/widgets/main_app_bar.dart';
 import '../../../../core/widgets/medical_card.dart';
 import '../../../../core/widgets/emergency_floating_button.dart';
@@ -153,6 +155,8 @@ class DashboardScreen extends StatelessWidget {
               _buildAiAlertBanner(context),
               const SizedBox(height: 24),
               _buildTodaySummary(context),
+              const SizedBox(height: 24),
+              _buildHealthTrends(context),
               const SizedBox(height: 140), // Spacer to allow content to sit ABOVE the 120px bar
             ],
           ),
@@ -249,11 +253,11 @@ class DashboardScreen extends StatelessWidget {
         ),
         _buildActionCard(
           context,
-          'آخر القياسات',
-          'عرض التحليلات',
-          Icons.analytics,
+          'التحليلات الذكية',
+          'عرض الرؤى الصحية',
+          Icons.auto_awesome,
           Colors.purple,
-          onTap: () => context.push('/last_measurements'),
+          onTap: () => context.go('/ai_analytics_tab'),
         ),
         _buildActionCard(
           context,
@@ -284,19 +288,23 @@ class DashboardScreen extends StatelessWidget {
     VoidCallback? onTap,
   }) {
     return MedicalCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(8), // Reduced padding
       onTap: onTap ?? () {},
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min, // Use min
         children: [
-          Icon(icon, size: 32, color: iconColor),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
+          Icon(icon, size: 28, color: iconColor), // Slightly smaller icon
+          const SizedBox(height: 4),
+          FittedBox( // Use FittedBox to scale text if too long
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
           ),
         ],
       ),
@@ -341,70 +349,75 @@ class DashboardScreen extends StatelessWidget {
     required Color color,
     bool isUpdateInProgress = false,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
+    return InkWell(
+      onTap: () => context.go('/ai_analytics_tab'),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ),
+                if (isUpdateInProgress)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 1.5),
+                  ),
+                const Icon(Icons.arrow_back_ios_new, size: 14, color: Colors.grey), // Arabic back arrow
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              summary,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                height: 1.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              recommendation,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 13,
+                height: 1.4,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (isUpdateInProgress)
+              Padding(
+                padding: const EdgeInsets.only(top: 8.0),
                 child: Text(
-                  title,
+                  'يتم تحديث التحليل بناءً على بياناتك الجديدة...',
                   style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: color,
+                    fontSize: 11,
+                    color: color.withValues(alpha: 0.7),
+                    fontStyle: FontStyle.italic,
                   ),
                 ),
               ),
-              if (isUpdateInProgress)
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 1.5),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            summary,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
-              height: 1.3,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            recommendation,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 13,
-              height: 1.4,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (isUpdateInProgress)
-            Padding(
-              padding: const EdgeInsets.only(top: 8.0),
-              child: Text(
-                'يتم تحديث التحليل بناءً على بياناتك الجديدة...',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: color.withValues(alpha: 0.7),
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -534,19 +547,130 @@ class DashboardScreen extends StatelessWidget {
     Color color,
   ) {
     return MedicalCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(8), // Reduced padding
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: Theme.of(
-              context,
-            ).textTheme.displayLarge?.copyWith(fontSize: 18, color: color),
-          ),
+          Icon(icon, color: color, size: 20), // Smaller icon
           const SizedBox(height: 4),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: Theme.of(
+                context,
+              ).textTheme.displayLarge?.copyWith(fontSize: 16, color: color),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHealthTrends(BuildContext context) {
+    final provider = context.watch<MeasurementsProvider>();
+    final allReadings = provider.allMeasurements;
+
+    if (allReadings.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'اتجاهات الحالة الصحية',
+              style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20),
+            ),
+            TextButton(
+              onPressed: () => context.go('/ai_analytics_tab'),
+              child: const Text('عرض التفاصيل الذكية', style: TextStyle(color: AppTheme.azureBlue)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _buildTrendChart(
+          context,
+          title: 'مستوى السكر في الدم',
+          type: 'السكر',
+          color: AppTheme.softCrimson,
+          readings: allReadings.where((r) => r.type == 'السكر').toList(),
+        ),
+        const SizedBox(height: 16),
+        _buildTrendChart(
+          context,
+          title: 'ضغط الدم (انقباضي)',
+          type: 'ضغط الدم',
+          color: AppTheme.azureBlue,
+          readings: allReadings.where((r) => r.type == 'ضغط الدم').toList(),
+          isBloodPressure: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTrendChart(
+    BuildContext context, {
+    required String title,
+    required String type,
+    required Color color,
+    required List<dynamic> readings,
+    bool isBloodPressure = false,
+  }) {
+    if (readings.isEmpty) return const SizedBox.shrink();
+
+    // Take last 7 readings for the trend
+    final data = readings.reversed.toList().take(10).toList();
+    List<FlSpot> spots = [];
+
+    for (int i = 0; i < data.length; i++) {
+      double val = 0;
+      if (isBloodPressure) {
+        // Parse Systolic from "120/80"
+        final parts = data[i].value.toString().split('/');
+        val = double.tryParse(parts[0]) ?? 0;
+      } else {
+        val = double.tryParse(data[i].value.toString().replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      }
+      if (val > 0) spots.add(FlSpot(i.toDouble(), val));
+    }
+
+    if (spots.length < 2) return const SizedBox.shrink();
+
+    return MedicalCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          const SizedBox(height: 24),
+          SizedBox(
+            height: 150,
+            child: LineChart(
+              LineChartData(
+                gridData: const FlGridData(show: false),
+                titlesData: const FlTitlesData(show: false),
+                borderData: FlBorderData(show: false),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: true,
+                    color: color,
+                    barWidth: 3,
+                    isStrokeCapRound: true,
+                    dotData: const FlDotData(show: true),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      color: color.withValues(alpha: 0.1),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

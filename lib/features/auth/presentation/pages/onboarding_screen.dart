@@ -84,32 +84,34 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   });
                 },
                 itemBuilder: (context, index) {
-                  return Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _pages[index]['icon'] as IconData,
-                          size: 120,
-                          color: AppTheme.azureBlue,
-                        ),
-                        const SizedBox(height: 40),
-                        Text(
-                          _pages[index]['title'] as String,
-                          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 28),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          _pages[index]['description'] as String,
-                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            height: 1.5,
-                            color: AppTheme.subtitleColor,
+                  return SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _pages[index]['icon'] as IconData,
+                            size: 120,
+                            color: AppTheme.azureBlue,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+                          const SizedBox(height: 40),
+                          Text(
+                            _pages[index]['title'] as String,
+                            style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 28),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _pages[index]['description'] as String,
+                            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                              height: 1.5,
+                              color: AppTheme.subtitleColor,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },

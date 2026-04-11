@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/allergy_model.dart';
 import '../../../models/allergy_repository.dart';
@@ -374,10 +375,12 @@ class _AddAllergyScreenState extends State<AddAllergyScreen> {
                       await hrProvider.addAllergy(model);
                     }
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(widget.isEditing ? 'تم تعديل الحساسية بنجاح' : 'تم حفظ الحساسية بنجاح')),
-                    );
-                    Navigator.pop(context);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(widget.isEditing ? 'تم تعديل الحساسية بنجاح' : 'تم حفظ الحساسية بنجاح')),
+                      );
+                      context.pop();
+                    }
                   } else if (_selectedSeverity == null ||
                       _selectedSymptoms.isEmpty) {
                     // Trigger rebuild to show custom error text for chips

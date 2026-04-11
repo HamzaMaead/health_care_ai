@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/providers/health_record_provider.dart';
@@ -292,7 +293,7 @@ class _AddDiagnosisScreenState extends State<AddDiagnosisScreen> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(widget.isEditing ? 'تم تعديل التشخيص بنجاح' : 'تم إضافة التشخيص بنجاح')),
                       );
-                      Navigator.pop(context);
+                      context.pop();
                     }
                   } else if (_diagnosisDate == null) {
                     setState(() {});

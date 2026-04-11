@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/providers/health_record_provider.dart';
@@ -341,7 +342,7 @@ class _AddImagingResultScreenState extends State<AddImagingResultScreen> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text(widget.isEditing ? 'تم تعديل النتيجة بنجاح' : 'تم إضافة النتيجة بنجاح')),
                         );
-                        Navigator.pop(context);
+                        context.pop();
                       }
                     } catch (e) {
                       if (mounted) {

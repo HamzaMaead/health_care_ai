@@ -535,12 +535,12 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
     );
   }
 
-  void _showSuccessPopup(BuildContext context) {
+  void _showSuccessPopup(BuildContext screenContext) {
     showDialog(
-      context: context,
+      context: screenContext,
       barrierDismissible: false,
       barrierColor: Colors.black12,
-      builder: (context) {
+      builder: (dialogContext) {
         return Dialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -562,7 +562,7 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
                 const SizedBox(height: 16),
                 Text(
                   'تم إنشاء وملف المريض بنجاح!',
-                  style: Theme.of(context)
+                  style: Theme.of(dialogContext)
                       .textTheme
                       .displayLarge
                       ?.copyWith(fontSize: 18),
@@ -570,8 +570,10 @@ class _AddProfileScreenState extends State<AddProfileScreen> {
                 const SizedBox(height: 20),
                 ElevatedButton(
                   onPressed: () {
-                    Navigator.pop(context); // close dialog
-                    context.pop(); // go back
+                    Navigator.pop(dialogContext); // close dialog
+                    if (screenContext.mounted) {
+                      screenContext.pop(); // go back from screen
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF1B9B42),

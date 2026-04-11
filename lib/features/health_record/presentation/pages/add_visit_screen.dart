@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../models/visit_model.dart';
 import '../../../models/visit_repository.dart';
@@ -226,7 +227,7 @@ class _AddVisitScreenState extends State<AddVisitScreen> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(widget.isEditing ? 'تم تعديل الزيارة بنجاح' : 'تم حفظ الزيارة بنجاح')),
                       );
-                      Navigator.pop(context);
+                      context.pop();
                     }
                   } else if (_visitDate == null) {
                     setState(() {});

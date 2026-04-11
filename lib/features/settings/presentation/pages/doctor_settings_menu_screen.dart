@@ -61,6 +61,14 @@ class DoctorSettingsMenuScreen extends StatelessWidget {
             const SizedBox(height: 16),
             _buildSettingsCategory(
               context,
+              'إعدادات الإشعارات',
+              'إدارة تنبيهات المرضى والرسائل الجديدة.',
+              Icons.notifications_none,
+              '/settings/notifications',
+            ),
+            const SizedBox(height: 16),
+            _buildSettingsCategory(
+              context,
               'المساعدة والدعم',
               'تواصل مع الدعم الفني أو اطلع على الأسئلة الشائعة.',
               Icons.help_outline,

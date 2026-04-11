@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/input_validators.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/providers/health_record_provider.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/widgets/searchable_dropdown.dart';
@@ -337,7 +338,7 @@ class _AddMedicationScreenState extends State<AddMedicationScreen> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text(widget.isEditing ? 'تم تعديل الدواء بنجاح' : 'تم إضافة الدواء بنجاح')),
                         );
-                        Navigator.pop(context);
+                        context.pop();
                       }
                     } catch (e) {
                       AppLogger.error('Failed to save medication', e);

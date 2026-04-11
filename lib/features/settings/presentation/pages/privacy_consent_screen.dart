@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
+import '../../../../core/providers/settings_provider.dart';
+import '../../../../core/providers/profile_provider.dart';
+import '../../../../core/providers/measurements_provider.dart';
+import '../../../analytics/providers/ai_insights_provider.dart';
+import '../../../../core/services/pdf_export_service.dart';
 
 class PrivacyConsentScreen extends StatefulWidget {
   const PrivacyConsentScreen({super.key});
@@ -10,12 +16,44 @@ class PrivacyConsentScreen extends StatefulWidget {
 }
 
 class _PrivacyConsentScreenState extends State<PrivacyConsentScreen> {
-  bool _doctorsAccess = true;
-  bool _emergencyAccess = true;
-  bool _researchAccess = false;
+  bool _isExporting = false;
+
+  Future<void> _exportHealthData() async {
+    setState(() => _isExporting = true);
+    try {
+      final profile = context.read<ProfileProvider>().currentProfile;
+      if (profile == null) throw Exception('الملف الشخصي غير موجود');
+
+      final readings = context.read<MeasurementsProvider>().allMeasurements;
+      final insights = context.read<AiInsightsProvider>().historicalInsights;
+
+      final pdfService = PdfExportService();
+      await pdfService.generatePatientReport(
+        profile: profile,
+        readings: readings,
+        insights: insights,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✅ تم تصدير البيانات بنجاح.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('❌ حدث خطأ أثناء التصدير: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+
     return Scaffold(
       appBar: const MainAppBar(
         title: 'الخصوصية والموافقات',
@@ -27,23 +65,23 @@ class _PrivacyConsentScreenState extends State<PrivacyConsentScreen> {
           SwitchListTile(
             title: const Text('مشاركة البيانات مع أطبائي المعالجين'),
             subtitle: const Text('السماح للأطباء المعتمدين بعرض سجلك الطبي'),
-            value: _doctorsAccess,
+            value: settings.doctorsAccess,
             activeColor: AppTheme.azureBlue,
-            onChanged: (val) => setState(() => _doctorsAccess = val),
+            onChanged: (val) => settings.setDoctorsAccess(val),
           ),
           SwitchListTile(
             title: const Text('الوصول في حالات الطوارئ'),
             subtitle: const Text('السماح للمسعفين برؤية ملخص الطوارئ دون الحاجة لموافقة مسبقة'),
-            value: _emergencyAccess,
+            value: settings.emergencyAccess,
             activeColor: AppTheme.emeraldGreen,
-            onChanged: (val) => setState(() => _emergencyAccess = val),
+            onChanged: (val) => settings.setEmergencyAccess(val),
           ),
           SwitchListTile(
             title: const Text('المشاركة في البحوث الطبية'),
             subtitle: const Text('السماح بمشاركة بياناتك بشكل مجهول الهوية لأغراض البحث العلمي'),
-            value: _researchAccess,
+            value: settings.researchAccess,
             activeColor: Colors.purple,
-            onChanged: (val) => setState(() => _researchAccess = val),
+            onChanged: (val) => settings.setResearchAccess(val),
           ),
           
           const Divider(height: 32),
@@ -85,15 +123,13 @@ class _PrivacyConsentScreenState extends State<PrivacyConsentScreen> {
           const Divider(height: 32),
           _buildSectionHeader('إدارة البيانات'),
           ListTile(
-            leading: const Icon(Icons.download, color: AppTheme.azureBlue),
+            leading: _isExporting 
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.download, color: AppTheme.azureBlue),
             title: const Text('تنزيل نسخة من بياناتي الصحية'),
             subtitle: const Text('احصل على ملف PDF يحتوي على ملفك الشخصي وجميع القراءات وسجلك الطبي.'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('جارِ تحضير وتنزيل نسخة من البيانات...')),
-              );
-            },
+            onTap: _isExporting ? null : _exportHealthData,
           ),
           ListTile(
             leading: const Icon(Icons.privacy_tip, color: AppTheme.subtitleColor),

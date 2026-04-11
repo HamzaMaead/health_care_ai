@@ -10,6 +10,7 @@ import '../utils/app_logger.dart';
 
 class RemindersProvider extends ChangeNotifier {
   final ProfileProvider profileProvider;
+  final DatabaseService _dbService = DatabaseService();
 
   bool _isLoading = false;
   String? _lastFetchedProfileId;
@@ -35,7 +36,7 @@ class RemindersProvider extends ChangeNotifier {
     }
   }
 
-  void _checkAndFetchRecords() {
+  Future<void> _checkAndFetchRecords() async {
     final currentProfileId = profileProvider.currentProfile?.id;
     if (currentProfileId == null) {
       _reminders.clear();
@@ -49,16 +50,23 @@ class RemindersProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    // 1. Offline First: Load from SQLite immediately
+    final localData = await _dbService.getRemindersByUser(currentProfileId);
+    if (localData.isNotEmpty) {
+      _reminders = localData.map((r) => _mapModelToUi(r)).toList();
+      _reminders.sort((a, b) => b['timestamp'].compareTo(a['timestamp']));
+      _isLoading = false;
+      notifyListeners();
+    }
+
     _subscription?.cancel();
     
-    // Bind directly to Firestore stream to guarantee UI is 100% in sync with Firebase
+    // 2. Sync from Firestore (Real-time updates)
     _subscription = FirebaseFirestore.instance
         .collection('reminders')
         .where('userId', isEqualTo: currentProfileId)
         .snapshots()
         .listen((snapshot) async {
-      
-      final dbService = DatabaseService();
       
       try {
         final List<ReminderModel> userReminders = snapshot.docs.map((doc) {
@@ -66,65 +74,16 @@ class RemindersProvider extends ChangeNotifier {
           return ReminderModel.fromMap(doc.id, data);
         }).toList();
         
-        // Sync to local DB just to keep alarms intact (Try-Catch to prevent Windows UI freezing)
-        try {
-          for (var record in userReminders) {
-            await dbService.insertReminder(record);
-          }
-        } catch(e){}
+        // Background: Update SQLite cache
+        for (var record in userReminders) {
+          await _dbService.insertReminder(record);
+        }
 
-        _reminders = userReminders.map((r) {
-          IconData icon = Icons.notifications;
-          Color color = Colors.blue;
-
-          if (r.type == 'الأدوية') {
-            icon = Icons.medication;
-            color = Colors.red;
-          } else if (r.type == 'المواعيد') {
-            icon = Icons.calendar_month;
-            color = Colors.orange;
-          } else if (r.type == 'القياسات') {
-            icon = Icons.water_drop;
-            color = const Color(0xFF00B4D8);
-          } else if (r.type == 'التحاليل') {
-            icon = Icons.science;
-            color = Colors.purple;
-          } else if (r.type == 'التطعيمات') {
-            icon = Icons.vaccines;
-            color = Colors.teal;
-          }
-
-          final Map<String, dynamic> baseRecord = {
-            'id': r.id,
-            'title': r.title,
-            'subtitle': r.description,
-            'time': '${r.dateTime.hour}:${r.dateTime.minute.toString().padLeft(2, '0')}',
-            'icon': icon,
-            'iconColor': color,
-            'type': r.type,
-            'status': r.isActive ? 'today' : 'completed', 
-            'frequency': r.frequency,
-            'date': r.dateTime.toIso8601String(),
-            'timestamp': r.dateTime,
-          };
-
-          if (r.extraData != null) {
-             r.extraData!.forEach((k, v) {
-                if (!baseRecord.containsKey(k)) {
-                   baseRecord[k] = v;
-                }
-             });
-          }
-          return baseRecord;
-        }).toList();
-        
-        bool isFirstLoad = _reminders.isEmpty && userReminders.isNotEmpty;
-
-        // Sort effectively so newest/closest top.
+        _reminders = userReminders.map((r) => _mapModelToUi(r)).toList();
         _reminders.sort((a, b) => b['timestamp'].compareTo(a['timestamp']));
         
-        // Single-time sync on first boot load, never on UI streams
-        if (isFirstLoad) {
+        bool isFirstSync = localData.isEmpty && userReminders.isNotEmpty;
+        if (isFirstSync) {
           try {
             await NotificationService().syncActiveReminders(userReminders);
           } catch(e){}
@@ -140,6 +99,51 @@ class RemindersProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     });
+  }
+
+  Map<String, dynamic> _mapModelToUi(ReminderModel r) {
+    IconData icon = Icons.notifications;
+    Color color = Colors.blue;
+
+    if (r.type == 'الأدوية') {
+      icon = Icons.medication;
+      color = Colors.red;
+    } else if (r.type == 'المواعيد') {
+      icon = Icons.calendar_month;
+      color = Colors.orange;
+    } else if (r.type == 'القياسات') {
+      icon = Icons.water_drop;
+      color = const Color(0xFF00B4D8);
+    } else if (r.type == 'التحاليل') {
+      icon = Icons.science;
+      color = Colors.purple;
+    } else if (r.type == 'التطعيمات') {
+      icon = Icons.vaccines;
+      color = Colors.teal;
+    }
+
+    final Map<String, dynamic> baseRecord = {
+      'id': r.id,
+      'title': r.title,
+      'subtitle': r.description,
+      'time': '${r.dateTime.hour}:${r.dateTime.minute.toString().padLeft(2, '0')}',
+      'icon': icon,
+      'iconColor': color,
+      'type': r.type,
+      'status': r.isActive ? 'today' : 'completed', 
+      'frequency': r.frequency,
+      'date': r.dateTime.toIso8601String(),
+      'timestamp': r.dateTime,
+    };
+
+    if (r.extraData != null) {
+       r.extraData!.forEach((k, v) {
+          if (!baseRecord.containsKey(k)) {
+             baseRecord[k] = v;
+          }
+       });
+    }
+    return baseRecord;
   }
 
   List<Map<String, dynamic>> get allReminders => _reminders;
@@ -163,12 +167,9 @@ class RemindersProvider extends ChangeNotifier {
 
     DateTime recordDay = DateTime(recordDate.year, recordDate.month, recordDate.day);
 
-    // Any reminder for tomorrow or later is 'upcoming'
     if (recordDay.isAfter(today)) {
       return 'upcoming';
     } 
-    
-    // Any reminder for today (regardless of time) or in the past is 'today'
     return 'today';
   }
 
@@ -190,9 +191,12 @@ class RemindersProvider extends ChangeNotifier {
     );
 
     try {
+       // Optimistic Update: Add to local state and SQLite first
+       _reminders.insert(0, _mapModelToUi(model));
+       notifyListeners();
+       await _dbService.insertReminder(model);
+
        await repo.create(model);
-       
-       // UI update is handled by the snapshots listener in _checkAndFetchRecords
        
        if (model.isActive) {
           if (model.type == 'الأدوية' && model.frequency != 'مرة واحدة') {
@@ -224,10 +228,9 @@ class RemindersProvider extends ChangeNotifier {
         extraData: reminder,
     );
     try {
+        await _dbService.insertReminder(model); // Conflict replace
         await repo.update(model);
         
-        // UI update is handled by the snapshots listener in _checkAndFetchRecords
-
         if (model.isActive) {
           if (model.type == 'الأدوية' && model.frequency != 'مرة واحدة') {
             await NotificationService().scheduleRepeatingMedication(model);
@@ -247,10 +250,12 @@ class RemindersProvider extends ChangeNotifier {
     try {
        final currentProfile = profileProvider.currentProfile;
        
-       // UI removal is handled by the snapshots listener in _checkAndFetchRecords
-       
+       await _dbService.deleteReminder(id);
        await ReminderRepository().delete(id, userId: currentProfile?.id);
        await NotificationService().cancelReminder(id);
+       
+       _reminders.removeWhere((m) => m['id'] == id);
+       notifyListeners();
     } catch (e, stack) {
        AppLogger.error('Delete Reminder Failed', e, stack);
        rethrow;
@@ -272,6 +277,7 @@ class RemindersProvider extends ChangeNotifier {
                 type: model.type,
                 frequency: model.frequency,
             );
+            await _dbService.insertReminder(updatedModel);
             await repo.update(updatedModel);
             
             if (updatedModel.isActive) {

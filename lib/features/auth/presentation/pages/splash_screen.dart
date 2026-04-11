@@ -57,6 +57,15 @@ class _SplashScreenState extends State<SplashScreen>
       if (!mounted) return;
 
       if (authProvider.isAuthenticated) {
+        // ── SECURITY CHECK: Email Verification ──
+        final isEmailVerified = await authProvider.isEmailVerified();
+        
+        if (!isEmailVerified) {
+          AppLogger.warning('Splash: User authenticated but email NOT verified. Routing to /verify_email');
+          if (mounted) context.go('/verify_email');
+          return;
+        }
+
         final savedRole = authProvider.currentUserRole;
         final savedUid = authProvider.currentUser?.id;
 
@@ -102,43 +111,32 @@ class _SplashScreenState extends State<SplashScreen>
     return Scaffold(
       backgroundColor: Colors.white,
       body: Center(
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-             /* const Icon(
-                Icons.health_and_safety,
-                size: 100,
-                color: AppTheme.azureBlue,
-              ),*/
-              Image.asset("images/Health.png"),
-              /*const SizedBox(height: 24),
-              Text(
-                'Healthy Care AI',
-                style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                      color: AppTheme.azureBlue,
-                      fontWeight: FontWeight.bold,
+        child: SingleChildScrollView(
+          child: FadeTransition(
+            opacity: _fadeAnimation,
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.asset(
+                    "images/Health.png",
+                    height: 200, // Constrain image height
+                    fit: BoxFit.contain,
+                  ),
+                  const SizedBox(height: 48),
+                  const SizedBox(
+                    height: 3,
+                    width: 100,
+                    child: LinearProgressIndicator(
+                      backgroundColor: Color(0xFFE0E0E0),
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(AppTheme.azureBlue),
                     ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                'نسختك الصحية الذكية',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: AppTheme.subtitleColor,
-                    ),
-              ),*/
-              const SizedBox(height: 48),
-              const SizedBox(
-                height: 3,
-                width: 100,
-                child: LinearProgressIndicator(
-                  backgroundColor: Color(0xFFE0E0E0),
-                  valueColor:
-                      AlwaysStoppedAnimation<Color>(AppTheme.azureBlue),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
+import '../../../../core/services/biometric_service.dart';
 
 class SecuritySettingsScreen extends StatefulWidget {
   const SecuritySettingsScreen({super.key});
@@ -10,12 +13,28 @@ class SecuritySettingsScreen extends StatefulWidget {
 }
 
 class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
-  bool _twoFactorEnabled = false;
-  bool _pinEnabled = true;
-  bool _biometricEnabled = true;
+  bool _isBiometricSupported = false;
+  final BiometricService _biometricService = BiometricService();
 
   @override
+  void initState() {
+    super.initState();
+    _checkBiometricSupport();
+  }
+
+  Future<void> _checkBiometricSupport() async {
+    final supported = await _biometricService.isBiometricAvailable();
+    if (mounted) {
+      setState(() {
+        _isBiometricSupported = supported;
+      });
+    }
+  }
+  @override
   Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+    final user = authProvider.currentUser;
+
     return Scaffold(
       appBar: const MainAppBar(
         title: 'إعدادات الأمان',
@@ -31,25 +50,38 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
           SwitchListTile(
             title: const Text('تفعيل التحقق بخطوتين'),
             subtitle: const Text('تلقي رمز تحقق عبر الرسائل القصيرة (SMS) أو البريد الإلكتروني عند تسجيل الدخول'),
-            value: _twoFactorEnabled,
-            activeColor: AppTheme.azureBlue,
-            onChanged: (val) => setState(() => _twoFactorEnabled = val),
+            value: user?.is2FAEnabled ?? false,
+            activeThumbColor: AppTheme.azureBlue,
+            onChanged: (val) async {
+               await authProvider.set2FAEnabled(val);
+            },
           ),
           const Divider(height: 32),
           
           _buildSectionHeader('طرق المصادقة السريعة'),
           SwitchListTile(
-            title: const Text('استخدام رمز PIN'),
-            value: _pinEnabled,
-            activeColor: AppTheme.azureBlue,
-            onChanged: (val) => setState(() => _pinEnabled = val),
+            title: const Text('استخدام رمز PIN وقفل التطبيق'),
+            value: authProvider.isAppLockEnabled,
+            activeThumbColor: AppTheme.azureBlue,
+            onChanged: (val) async {
+               await authProvider.updateAppLockSettings(
+                 enabled: val,
+                 biometricEnabled: authProvider.isBiometricEnabled,
+               );
+            },
           ),
-          SwitchListTile(
-            title: const Text('فتح التطبيق بالبصمة / التعرف على الوجه'),
-            value: _biometricEnabled,
-            activeColor: AppTheme.azureBlue,
-            onChanged: (val) => setState(() => _biometricEnabled = val),
-          ),
+          if (_isBiometricSupported)
+            SwitchListTile(
+              title: const Text('فتح التطبيق بالبصمة / التعرف على الوجه'),
+              value: authProvider.isBiometricEnabled,
+              activeThumbColor: AppTheme.azureBlue,
+              onChanged: (val) async {
+                 await authProvider.updateAppLockSettings(
+                   enabled: authProvider.isAppLockEnabled,
+                   biometricEnabled: val,
+                 );
+              },
+            ),
           const Divider(height: 32),
           
           _buildSectionHeader('الأجهزة المرتبطة بحسابك'),

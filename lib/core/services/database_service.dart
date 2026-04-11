@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'dart:convert';
 import '../../features/models/reminder_model.dart';
+import '../../features/models/biometric_reading_model.dart';
 import '../utils/app_logger.dart';
 
 class DatabaseService {
@@ -26,11 +27,25 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4, // Incremented version
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
-        await db.execute('DROP TABLE IF EXISTS reminders');
-        await _onCreate(db, newVersion);
+        if (oldVersion < 4) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS biometric_readings(
+              id TEXT PRIMARY KEY,
+              userId TEXT,
+              type TEXT,
+              value TEXT,
+              isAbnormal INTEGER,
+              pulse TEXT,
+              mealContext TEXT,
+              measurementMethod TEXT,
+              notes TEXT,
+              timestamp TEXT
+            )
+          ''');
+        }
       },
     );
   }
@@ -49,7 +64,21 @@ class DatabaseService {
         extraData TEXT
       )
     ''');
-    AppLogger.info('SQLite Database created with reminders table');
+    await db.execute('''
+      CREATE TABLE biometric_readings(
+        id TEXT PRIMARY KEY,
+        userId TEXT,
+        type TEXT,
+        value TEXT,
+        isAbnormal INTEGER,
+        pulse TEXT,
+        mealContext TEXT,
+        measurementMethod TEXT,
+        notes TEXT,
+        timestamp TEXT
+      )
+    ''');
+    AppLogger.info('SQLite Database created with reminders and biometric_readings tables');
   }
 
   // --- Reminders Operations ---
@@ -59,7 +88,7 @@ class DatabaseService {
     try {
       final map = reminder.toMap();
       map['id'] = reminder.id;
-      map['isActive'] = reminder.isActive ? 1 : 0; // mapping bool to int
+      map['isActive'] = reminder.isActive ? 1 : 0;
       if (map['extraData'] != null) {
         map['extraData'] = jsonEncode(map['extraData']);
       }
@@ -70,7 +99,7 @@ class DatabaseService {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (e) {
-      AppLogger.error('SQLite insert error', e);
+      AppLogger.error('SQLite insert reminder error', e);
     }
   }
 
@@ -81,12 +110,12 @@ class DatabaseService {
         'reminders',
         where: 'userId = ?',
         whereArgs: [userId],
-        orderBy: 'dateTime DESC', // usually fetching most recent or closest
+        orderBy: 'dateTime DESC',
       );
 
       return maps.map((map) {
         final transformedMap = Map<String, dynamic>.from(map);
-        transformedMap['isActive'] = map['isActive'] == 1; // back to bool
+        transformedMap['isActive'] = map['isActive'] == 1;
         if (transformedMap['extraData'] != null && transformedMap['extraData'] is String) {
           try {
             transformedMap['extraData'] = jsonDecode(transformedMap['extraData']);
@@ -97,55 +126,74 @@ class DatabaseService {
         return ReminderModel.fromMap(map['id'] as String, transformedMap);
       }).toList();
     } catch (e) {
-      AppLogger.error('SQLite select error', e);
+      AppLogger.error('SQLite select reminders error', e);
       return [];
     }
   }
 
   Future<void> updateReminder(ReminderModel reminder) async {
-    final db = await database;
-    try {
-      final map = reminder.toMap();
-      map['id'] = reminder.id;
-      map['isActive'] = reminder.isActive ? 1 : 0;
-      if (map['extraData'] != null) {
-        map['extraData'] = jsonEncode(map['extraData']);
-      }
-
-      await db.update(
-        'reminders',
-        map,
-        where: 'id = ?',
-        whereArgs: [reminder.id],
-      );
-    } catch (e) {
-      AppLogger.error('SQLite update error', e);
-    }
+    await insertReminder(reminder);
   }
 
   Future<void> deleteReminder(String id) async {
     final db = await database;
     try {
-      await db.delete(
-        'reminders',
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+      await db.delete('reminders', where: 'id = ?', whereArgs: [id]);
     } catch (e) {
-      AppLogger.error('SQLite delete error', e);
+      AppLogger.error('SQLite delete reminder error', e);
     }
   }
 
-  Future<void> clearRemindersForUser(String userId) async {
+  // --- Biometric Readings Operations ---
+
+  Future<void> insertBiometricReading(BiometricReadingModel reading) async {
     final db = await database;
     try {
-      await db.delete(
-        'reminders',
-        where: 'userId = ?',
-        whereArgs: [userId],
+      final map = reading.toMap();
+      map['id'] = reading.id;
+      map['isAbnormal'] = reading.isAbnormal ? 1 : 0;
+      
+      await db.insert(
+        'biometric_readings',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (e) {
-      AppLogger.error('SQLite clear user reminders error', e);
+      AppLogger.error('SQLite insert biometric error', e);
+    }
+  }
+
+  Future<List<BiometricReadingModel>> getBiometricReadingsByUser(String userId) async {
+    final db = await database;
+    try {
+      final List<Map<String, dynamic>> maps = await db.query(
+        'biometric_readings',
+        where: 'userId = ?',
+        whereArgs: [userId],
+        orderBy: 'timestamp DESC',
+      );
+
+      return maps.map((map) {
+        final transformedMap = Map<String, dynamic>.from(map);
+        transformedMap['isAbnormal'] = map['isAbnormal'] == 1;
+        return BiometricReadingModel.fromMap(map['id'] as String, transformedMap);
+      }).toList();
+    } catch (e) {
+      AppLogger.error('SQLite select biometric error', e);
+      return [];
+    }
+  }
+
+  Future<void> updateBiometricReading(BiometricReadingModel reading) async {
+    await insertBiometricReading(reading);
+  }
+
+  Future<void> deleteBiometricReading(String id) async {
+    final db = await database;
+    try {
+      await db.delete('biometric_readings', where: 'id = ?', whereArgs: [id]);
+    } catch (e) {
+      AppLogger.error('SQLite delete biometric error', e);
     }
   }
 
@@ -153,7 +201,8 @@ class DatabaseService {
     final db = await database;
     try {
       await db.delete('reminders');
-      AppLogger.info('SQLite Database cleared all reminders successfully.');
+      await db.delete('biometric_readings');
+      AppLogger.info('SQLite Database cleared all tables successfully.');
     } catch (e) {
       AppLogger.error('SQLite clear all tables error', e);
     }

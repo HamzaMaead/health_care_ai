@@ -6,6 +6,7 @@ import '../../../../core/widgets/main_app_bar.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/utils/safe_image_provider.dart';
 import '../../../../core/providers/profile_provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 
 class SettingsMenuScreen extends StatelessWidget {
   const SettingsMenuScreen({super.key});
@@ -61,9 +62,12 @@ class SettingsMenuScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0),
             child: ElevatedButton.icon(
-              onPressed: () {
-                // Handle Local Logout
-                context.go('/login');
+              onPressed: () async {
+                // Perform real logout via AuthProvider
+                await context.read<AuthProvider>().logout();
+                if (context.mounted) {
+                  context.go('/welcome');
+                }
               },
               icon: const Icon(Icons.logout),
               label: const Text('تسجيل الخروج'),

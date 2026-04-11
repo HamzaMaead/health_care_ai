@@ -181,23 +181,41 @@ class AiAnalyticsTabScreen extends StatelessWidget {
   }
 
   Widget _buildActionButtons(BuildContext context) {
-    return Row(
+    final aiProvider = context.read<AiInsightsProvider>();
+    return Column(
       children: [
-        Expanded(
-          child: ElevatedButton.icon(
-            onPressed: () => context.push('/ai_report'),
-            icon: const Icon(Icons.analytics),
-            label: const Text('التقرير التحليلي'),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.azureBlue),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () => context.push('/ai_report'),
+                icon: const Icon(Icons.analytics),
+                label: const Text('التقرير التحليلي الشامل'),
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.azureBlue),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => context.push('/alert_history'),
+                icon: const Icon(Icons.history),
+                label: const Text('سجل التنبيهات'),
+                style: OutlinedButton.styleFrom(foregroundColor: AppTheme.azureBlue),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 16),
-        Expanded(
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () => context.push('/alert_history'),
-            icon: const Icon(Icons.history),
-            label: const Text('السجل'),
-            style: OutlinedButton.styleFrom(foregroundColor: AppTheme.azureBlue),
+            onPressed: aiProvider.isAiThinking ? null : () => aiProvider.requestManualRefresh(),
+            icon: const Icon(Icons.refresh),
+            label: Text(aiProvider.isAiThinking ? 'جاري التحليل...' : 'تحديث التحليل الذكي الآن'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.emeraldGreen,
+              side: const BorderSide(color: AppTheme.emeraldGreen),
+            ),
           ),
         ),
       ],
@@ -205,16 +223,70 @@ class AiAnalyticsTabScreen extends StatelessWidget {
   }
 
   Widget _buildHealthSummaries(BuildContext context, List<BiometricReadingModel> all) {
+    final measurementsProvider = context.read<MeasurementsProvider>();
+    final bpStatus = measurementsProvider.getImprovementStatus('ضغط الدم');
+    final sugarStatus = measurementsProvider.getImprovementStatus('السكر');
+    final weightStatus = measurementsProvider.getImprovementStatus('الوزن');
+
+    String getStatusText(String status) {
+      if (status == 'improved') return 'في تحسن';
+      if (status == 'declined') return 'تراجع ملحوظ';
+      return 'مستقر';
+    }
+
+    Color getStatusColor(String status) {
+      if (status == 'improved') return AppTheme.emeraldGreen;
+      if (status == 'declined') return AppTheme.softCrimson;
+      return AppTheme.azureBlue;
+    }
+
+    IconData getStatusIcon(String status) {
+      if (status == 'improved') return Icons.trending_up;
+      if (status == 'declined') return Icons.trending_down;
+      return Icons.trending_flat;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('ملخصات الصحة', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
+        Text('مؤشرات التحسن الصحي', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
         const SizedBox(height: 16),
-        Row(
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1.4,
           children: [
-             Expanded(child: _buildSummaryCard(context, 'الوضع الحالي', 'مستقر', Icons.check_circle, AppTheme.emeraldGreen)),
-             const SizedBox(width: 12),
-             Expanded(child: _buildSummaryCard(context, 'التزام الخطة', '95%', Icons.speed, AppTheme.azureBlue)),
+            _buildSummaryCard(
+              context, 
+              'ضغط الدم', 
+              getStatusText(bpStatus), 
+              getStatusIcon(bpStatus), 
+              getStatusColor(bpStatus)
+            ),
+            _buildSummaryCard(
+              context, 
+              'مستوى السكر', 
+              getStatusText(sugarStatus), 
+              getStatusIcon(sugarStatus), 
+              getStatusColor(sugarStatus)
+            ),
+            _buildSummaryCard(
+              context, 
+              'الوزن المثالي', 
+              getStatusText(weightStatus), 
+              getStatusIcon(weightStatus), 
+              getStatusColor(weightStatus)
+            ),
+            _buildSummaryCard(
+              context, 
+              'الالتزام العام', 
+              'جيد جداً', 
+              Icons.verified, 
+              AppTheme.emeraldGreen
+            ),
           ],
         ),
       ],
@@ -237,21 +309,44 @@ class AiAnalyticsTabScreen extends StatelessWidget {
   }
 
   Widget _buildMonitoringTrends(BuildContext context, List<BiometricReadingModel> all) {
+    final abnormalReadings = all.where((m) => m.isAbnormal).toList();
+    
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('تنبيهات غير طبيعية', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
+        Text('تنبيهات وملاحظات هامة', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 20)),
         const SizedBox(height: 16),
-        MedicalCard(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Icon(Icons.verified_user_outlined, color: AppTheme.emeraldGreen),
-              const SizedBox(width: 12),
-              Expanded(child: Text('جميع مؤشراتك ضمن النطاق الطبيعي لهذا اليوم.', style: Theme.of(context).textTheme.bodyMedium)),
-            ],
-          ),
-        ),
+        if (abnormalReadings.isEmpty)
+          MedicalCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const Icon(Icons.verified_user_outlined, color: AppTheme.emeraldGreen),
+                const SizedBox(width: 12),
+                Expanded(child: Text('جميع مؤشراتك الحيوية الأخيرة ضمن النطاق الطبيعي.', style: Theme.of(context).textTheme.bodyMedium)),
+              ],
+            ),
+          )
+        else
+          ...abnormalReadings.take(2).map((m) => Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: MedicalCard(
+              color: AppTheme.softCrimson.withValues(alpha: 0.05),
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: AppTheme.softCrimson),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'قراءة غير طبيعية لـ ${m.type}: ${m.value} في ${m.timestamp.toString().substring(0, 16)}',
+                      style: const TextStyle(color: AppTheme.softCrimson, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )),
       ],
     );
   }

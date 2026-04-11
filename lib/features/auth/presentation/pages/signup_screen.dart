@@ -206,8 +206,8 @@ class _SignupScreenState extends State<SignupScreen> {
 
       if (!mounted) return;
 
-      // ROUTING LOGIC: Move to the next step
-      context.go('/2fa');
+      // ROUTING LOGIC: Move to the next step (Email Verification)
+      context.go('/verify_email');
     } on FirebaseAuthException catch (e) {
       AppLogger.error('Firebase signup error: ${e.code}', e);
       // If Firebase Auth user was created but Firestore write failed,
@@ -242,303 +242,314 @@ class _SignupScreenState extends State<SignupScreen> {
       appBar: AppBar(
         title: Text(_isPatient ? 'إنشاء حساب مريض' : 'إنشاء حساب طبيب'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── Role Selector ─────────────────────────────────────────────────
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade200,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: _isLoading
-                            ? null
-                            : () => setState(() => _isPatient = true),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // ── Role Selector ─────────────────────────────────────────────────
+                        Container(
                           decoration: BoxDecoration(
-                            color: _isPatient
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: _isLoading
+                                      ? null
+                                      : () => setState(() => _isPatient = true),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    decoration: BoxDecoration(
+                                      color: _isPatient
+                                          ? AppTheme.azureBlue
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      'مريض',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: _isPatient ? Colors.white : Colors.black54,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: _isLoading
+                                      ? null
+                                      : () => setState(() => _isPatient = false),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    decoration: BoxDecoration(
+                                      color: !_isPatient
+                                          ? AppTheme.emeraldGreen
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      'طبيب',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color:
+                                            !_isPatient ? Colors.white : Colors.black54,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 32),
+
+                        // ── Welcome Text ──────────────────────────────────────────────────
+                        Text(
+                          _isPatient ? 'مرحباً بك!' : 'مرحباً بك يا دكتور!',
+                          style: Theme.of(context).textTheme.displayLarge?.copyWith(
+                                color: _isPatient
+                                    ? AppTheme.azureBlue
+                                    : AppTheme.emeraldGreen,
+                              ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'الرجاء تعبئة البيانات التالية لإنشاء حساب',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 32),
+
+                        // ── Full Name (Common) ────────────────────────────────────────────
+                        TextFormField(
+                          controller: _nameController,
+                          enabled: !_isLoading,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'الاسم الكامل',
+                            prefixIcon: Icon(Icons.person_outline),
+                          ),
+                          validator: (val) =>
+                              InputValidators.validateRequired(val, 'الاسم الكامل'),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // ── Doctor-only Fields ────────────────────────────────────────────
+                        if (!_isPatient) ...[
+                          // Medical License — saved to UserModel.licenseNumber
+                          TextFormField(
+                            controller: _licenseController,
+                            enabled: !_isLoading,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'رقم الترخيص الطبي',
+                              prefixIcon: Icon(Icons.badge_outlined),
+                            ),
+                            validator: (val) =>
+                                InputValidators.validateRequired(val, 'رقم الترخيص الطبي'),
+                          ),
+                          const SizedBox(height: 16),
+                          // Specialization — saved to UserModel.specialization
+                          DropdownButtonFormField<String>(
+                            decoration: const InputDecoration(
+                              labelText: 'التخصص',
+                              prefixIcon: Icon(Icons.medical_services_outlined),
+                            ),
+                            value: _selectedSpecialization,
+                            items: _specializations.map((String spec) {
+                              return DropdownMenuItem<String>(
+                                value: spec,
+                                child: Text(spec),
+                              );
+                            }).toList(),
+                            onChanged: _isLoading
+                                ? null
+                                : (String? val) =>
+                                    setState(() => _selectedSpecialization = val),
+                            validator: (val) =>
+                                InputValidators.validateRequired(val, 'التخصص'),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // ── Email (Common) ────────────────────────────────────────────────
+                        TextFormField(
+                          controller: _emailController,
+                          enabled: !_isLoading,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'البريد الإلكتروني',
+                            prefixIcon: Icon(Icons.email_outlined),
+                          ),
+                          validator: InputValidators.validateEmail,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // ── Patient-only Fields ───────────────────────────────────────────
+                        if (_isPatient) ...[
+                          TextFormField(
+                            controller: _phoneController,
+                            enabled: !_isLoading,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'رقم الهاتف (اختياري)',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                            ),
+                            validator: (val) => InputValidators.validateOptional(
+                              val,
+                              InputValidators.validatePhone,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // ── Password (Common) ─────────────────────────────────────────────
+                        TextFormField(
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          enabled: !_isLoading,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(
+                            labelText: 'كلمة المرور',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            suffixIcon: IconButton(
+                              icon: Icon(_obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility),
+                              onPressed: () =>
+                                  setState(() => _obscurePassword = !_obscurePassword),
+                            ),
+                          ),
+                          // UI BINDING: Validates minimum length + strength
+                          validator: InputValidators.validatePassword,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // ── Confirm Password (Common) ─────────────────────────────────────
+                        TextFormField(
+                          controller: _confirmPasswordController,
+                          obscureText: _obscureConfirmPassword,
+                          enabled: !_isLoading,
+                          textInputAction: TextInputAction.done,
+                          decoration: InputDecoration(
+                            labelText: 'تأكيد كلمة المرور',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            suffixIcon: IconButton(
+                              icon: Icon(_obscureConfirmPassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility),
+                              onPressed: () => setState(() =>
+                                  _obscureConfirmPassword = !_obscureConfirmPassword),
+                            ),
+                          ),
+                          // UI BINDING: Cross-validates with password field
+                          validator: (val) {
+                            if (val == null || val.isEmpty) {
+                              return 'يرجى تأكيد كلمة المرور';
+                            }
+                            if (val != _passwordController.text) {
+                              return 'كلمتا المرور غير متطابقتين';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 24),
+
+                        // ── Terms & Conditions ────────────────────────────────────────────
+                        Row(
+                          children: [
+                            Checkbox(
+                              value: _agreeToTerms,
+                              activeColor: _isPatient
+                                  ? AppTheme.azureBlue
+                                  : AppTheme.emeraldGreen,
+                              onChanged: _isLoading
+                                  ? null
+                                  : (val) =>
+                                      setState(() => _agreeToTerms = val ?? false),
+                            ),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: _isLoading
+                                    ? null
+                                    : () => setState(
+                                        () => _agreeToTerms = !_agreeToTerms),
+                                child: Text(
+                                  'أوافق على الشروط والأحكام وسياسة الخصوصية',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                        decoration: TextDecoration.underline,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 32),
+
+                        // ── UI BINDING: Sign Up Button with Loading Spinner ───────────────
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _isPatient
                                 ? AppTheme.azureBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
+                                : AppTheme.emeraldGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
-                          child: Text(
-                            'مريض',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: _isPatient ? Colors.white : Colors.black54,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          onPressed: _isLoading ? null : _onSignupPressed,
+                          child: _isLoading
+                              ? const SizedBox(
+                                  height: 22,
+                                  width: 22,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2.5,
+                                  ),
+                                )
+                              : const Text(
+                                  'إنشاء حساب',
+                                  style: TextStyle(
+                                      fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
                         ),
-                      ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: _isLoading
-                            ? null
-                            : () => setState(() => _isPatient = false),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          decoration: BoxDecoration(
-                            color: !_isPatient
-                                ? AppTheme.emeraldGreen
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'طبيب',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color:
-                                  !_isPatient ? Colors.white : Colors.black54,
-                              fontWeight: FontWeight.bold,
+                        const SizedBox(height: 16),
+
+                        // ── Login Link ────────────────────────────────────────────────────
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text('لديك حساب بالفعل؟'),
+                            TextButton(
+                              onPressed: _isLoading ? null : () => context.pop(),
+                              child: const Text('تسجيل الدخول'),
                             ),
-                          ),
+                          ],
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // ── Welcome Text ──────────────────────────────────────────────────
-              Text(
-                _isPatient ? 'مرحباً بك!' : 'مرحباً بك يا دكتور!',
-                style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                      color: _isPatient
-                          ? AppTheme.azureBlue
-                          : AppTheme.emeraldGreen,
-                    ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'الرجاء تعبئة البيانات التالية لإنشاء حساب',
-                style: Theme.of(context).textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 32),
-
-              // ── Full Name (Common) ────────────────────────────────────────────
-              TextFormField(
-                controller: _nameController,
-                enabled: !_isLoading,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'الاسم الكامل',
-                  prefixIcon: Icon(Icons.person_outline),
-                ),
-                validator: (val) =>
-                    InputValidators.validateRequired(val, 'الاسم الكامل'),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Doctor-only Fields ────────────────────────────────────────────
-              if (!_isPatient) ...[
-                // Medical License — saved to UserModel.licenseNumber
-                TextFormField(
-                  controller: _licenseController,
-                  enabled: !_isLoading,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الترخيص الطبي',
-                    prefixIcon: Icon(Icons.badge_outlined),
-                  ),
-                  validator: (val) =>
-                      InputValidators.validateRequired(val, 'رقم الترخيص الطبي'),
-                ),
-                const SizedBox(height: 16),
-                // Specialization — saved to UserModel.specialization
-                DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(
-                    labelText: 'التخصص',
-                    prefixIcon: Icon(Icons.medical_services_outlined),
-                  ),
-                  value: _selectedSpecialization,
-                  items: _specializations.map((String spec) {
-                    return DropdownMenuItem<String>(
-                      value: spec,
-                      child: Text(spec),
-                    );
-                  }).toList(),
-                  onChanged: _isLoading
-                      ? null
-                      : (String? val) =>
-                          setState(() => _selectedSpecialization = val),
-                  validator: (val) =>
-                      InputValidators.validateRequired(val, 'التخصص'),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // ── Email (Common) ────────────────────────────────────────────────
-              TextFormField(
-                controller: _emailController,
-                enabled: !_isLoading,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'البريد الإلكتروني',
-                  prefixIcon: Icon(Icons.email_outlined),
-                ),
-                validator: InputValidators.validateEmail,
-              ),
-              const SizedBox(height: 16),
-
-              // ── Patient-only Fields ───────────────────────────────────────────
-              if (_isPatient) ...[
-                TextFormField(
-                  controller: _phoneController,
-                  enabled: !_isLoading,
-                  keyboardType: TextInputType.phone,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف (اختياري)',
-                    prefixIcon: Icon(Icons.phone_outlined),
-                  ),
-                  validator: (val) => InputValidators.validateOptional(
-                    val,
-                    InputValidators.validatePhone,
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // ── Password (Common) ─────────────────────────────────────────────
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                enabled: !_isLoading,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'كلمة المرور',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword
-                        ? Icons.visibility_off
-                        : Icons.visibility),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
-                // UI BINDING: Validates minimum length + strength
-                validator: InputValidators.validatePassword,
-              ),
-              const SizedBox(height: 16),
-
-              // ── Confirm Password (Common) ─────────────────────────────────────
-              TextFormField(
-                controller: _confirmPasswordController,
-                obscureText: _obscureConfirmPassword,
-                enabled: !_isLoading,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: 'تأكيد كلمة المرور',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscureConfirmPassword
-                        ? Icons.visibility_off
-                        : Icons.visibility),
-                    onPressed: () => setState(() =>
-                        _obscureConfirmPassword = !_obscureConfirmPassword),
-                  ),
-                ),
-                // UI BINDING: Cross-validates with password field
-                validator: (val) {
-                  if (val == null || val.isEmpty) {
-                    return 'يرجى تأكيد كلمة المرور';
-                  }
-                  if (val != _passwordController.text) {
-                    return 'كلمتا المرور غير متطابقتين';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 24),
-
-              // ── Terms & Conditions ────────────────────────────────────────────
-              Row(
-                children: [
-                  Checkbox(
-                    value: _agreeToTerms,
-                    activeColor: _isPatient
-                        ? AppTheme.azureBlue
-                        : AppTheme.emeraldGreen,
-                    onChanged: _isLoading
-                        ? null
-                        : (val) =>
-                            setState(() => _agreeToTerms = val ?? false),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: _isLoading
-                          ? null
-                          : () => setState(
-                              () => _agreeToTerms = !_agreeToTerms),
-                      child: Text(
-                        'أوافق على الشروط والأحكام وسياسة الخصوصية',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              decoration: TextDecoration.underline,
-                            ),
-                      ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 32),
-
-              // ── UI BINDING: Sign Up Button with Loading Spinner ───────────────
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _isPatient
-                      ? AppTheme.azureBlue
-                      : AppTheme.emeraldGreen,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: _isLoading ? null : _onSignupPressed,
-                child: _isLoading
-                    ? const SizedBox(
-                        height: 22,
-                        width: 22,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2.5,
-                        ),
-                      )
-                    : const Text(
-                        'إنشاء حساب',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
               ),
-              const SizedBox(height: 16),
-
-              // ── Login Link ────────────────────────────────────────────────────
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('لديك حساب بالفعل؟'),
-                  TextButton(
-                    onPressed: _isLoading ? null : () => context.pop(),
-                    child: const Text('تسجيل الدخول'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

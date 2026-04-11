@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/main_app_bar.dart';
+import '../../../../core/providers/settings_provider.dart';
 
 class BackupSyncScreen extends StatefulWidget {
   const BackupSyncScreen({super.key});
@@ -10,7 +12,6 @@ class BackupSyncScreen extends StatefulWidget {
 }
 
 class _BackupSyncScreenState extends State<BackupSyncScreen> {
-  String _selectedBackupOption = 'النسخ السحابي (يوصى به)';
   bool _isSyncing = false;
 
   void _syncNow() {
@@ -20,17 +21,21 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
     
     // Simulate sync
     Future.delayed(const Duration(seconds: 2), () {
-      setState(() {
-        _isSyncing = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تمت المزامنة والنسخ الاحتياطي بنجاح.')),
-      );
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تمت المزامنة والنسخ الاحتياطي بنجاح.')),
+        );
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+
     return Scaffold(
       appBar: const MainAppBar(
         title: 'النسخ الاحتياطي والمزامنة',
@@ -67,12 +72,10 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                     title: const Text('النسخ السحابي (يوصى به)'),
                     subtitle: const Text('حفظ البيانات بأمان على الخوادم السحابية للوصول إليها من أي جهاز.'),
                     value: 'النسخ السحابي (يوصى به)',
-                    groupValue: _selectedBackupOption,
+                    groupValue: settings.backupOption,
                     activeColor: AppTheme.azureBlue,
                     onChanged: (String? value) {
-                      setState(() {
-                        _selectedBackupOption = value!;
-                      });
+                      if (value != null) settings.setBackupOption(value);
                     },
                   ),
                   const Divider(height: 1),
@@ -80,12 +83,10 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                     title: const Text('النسخ المحلي فقط'),
                     subtitle: const Text('الاحتفاظ بالبيانات على وحدة تخزين جهازك فقط. يحذرك هذا الخيار من فقدان البيانات في حال ضياع الجهاز.'),
                     value: 'النسخ المحلي فقط',
-                    groupValue: _selectedBackupOption,
+                    groupValue: settings.backupOption,
                     activeColor: AppTheme.azureBlue,
                     onChanged: (String? value) {
-                      setState(() {
-                        _selectedBackupOption = value!;
-                      });
+                      if (value != null) settings.setBackupOption(value);
                     },
                   ),
                 ],

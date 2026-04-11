@@ -7,6 +7,7 @@ import '../services/database_service.dart';
 import '../services/notification_service.dart';
 import '../services/local_auth_storage.dart';
 
+import 'dart:convert';
 import 'dart:io';
 import '../services/file_storage_service.dart';
 import '../../features/models/user_model.dart';
@@ -25,25 +26,85 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = true;
   bool _isAuthenticated = false;
   bool _is2FARequired = false;
+  bool _isAppLockEnabled = false;
+  bool _isBiometricEnabled = false;
+  bool _isAppLocked = false;
   String? _currentUserRole;
   UserModel? _currentUser;
   UserModel? _pendingUser; // For registration flow before Firestore save
 
   AuthProvider(this._secureStorage) {
+    _loadLockSettings();
     _checkInitialAuthStatus();
   }
 
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _isAuthenticated;
   bool get is2FARequired => _is2FARequired;
+  bool get isAppLockEnabled => _isAppLockEnabled;
+  bool get isBiometricEnabled => _isBiometricEnabled;
+  bool get isAppLocked => _isAppLocked;
   String? get currentUserRole => _currentUserRole;
   UserModel? get currentUser => _currentUser;
   UserModel? get pendingUser => _pendingUser;
   SecureStorageService get secureStorage => _secureStorage;
 
-  void setPendingUser(UserModel? user) {
+  void setPendingUser(UserModel? user) async {
     _pendingUser = user;
+    if (user != null) {
+      final map = user.toMap();
+      map['id'] = user.id; // Ensure ID is saved
+      await _secureStorage.saveString('pending_user_data', jsonEncode(map));
+    } else {
+      await _secureStorage.delete('pending_user_data');
+    }
     notifyListeners();
+  }
+
+  Future<void> _loadLockSettings() async {
+    _isAppLockEnabled = await LocalAuthStorage.isAppLockEnabled();
+    _isBiometricEnabled = await LocalAuthStorage.isBiometricEnabled();
+    if (_isAppLockEnabled) {
+      _isAppLocked = true;
+    }
+    await _restorePendingUser();
+    notifyListeners();
+  }
+
+  Future<void> _restorePendingUser() async {
+    try {
+      final data = await _secureStorage.getString('pending_user_data');
+      if (data != null) {
+        final map = jsonDecode(data);
+        final id = map['id'] ?? '';
+        _pendingUser = UserModel.fromMap(id, map);
+        AppLogger.info('Pending user restored from storage: ${_pendingUser?.email}');
+      }
+    } catch (e) {
+      AppLogger.error('Failed to restore pending user', e);
+    }
+  }
+
+  void setAppLocked(bool locked) {
+    _isAppLocked = locked;
+    notifyListeners();
+  }
+
+  Future<void> updateAppLockSettings({required bool enabled, required bool biometricEnabled}) async {
+    await LocalAuthStorage.setAppLockEnabled(enabled);
+    await LocalAuthStorage.setBiometricEnabled(biometricEnabled);
+    _isAppLockEnabled = enabled;
+    _isBiometricEnabled = biometricEnabled;
+    notifyListeners();
+  }
+
+  Future<bool> verifyPin(String pin) async {
+    final savedPin = await _secureStorage.getString('app_pin');
+    return savedPin == pin;
+  }
+
+  Future<void> savePin(String pin) async {
+    await _secureStorage.saveString('app_pin', pin);
   }
 
   // ── Initial Auth Check ──────────────────────────────────────────────────────
@@ -271,12 +332,18 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> sendEmailVerification() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
-      if (user != null && !user.emailVerified) {
-        await user.sendEmailVerification();
-        AppLogger.info('Verification email sent to: ${user.email}');
-        return true;
+      if (user != null) {
+        await user.reload(); // Always reload to get the latest status
+        if (!user.emailVerified) {
+          await user.sendEmailVerification();
+          AppLogger.info('Verification email sent to: ${user.email}');
+          return true;
+        }
       }
       return false;
+    } on FirebaseAuthException catch (e) {
+      AppLogger.error('Firebase Auth error during verification email: ${e.code}', e);
+      rethrow; // Rethrow to handle in UI (e.g., too-many-requests)
     } catch (e, stack) {
       AppLogger.error('Failed to send verification email', e, stack);
       return false;

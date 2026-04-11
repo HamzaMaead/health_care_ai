@@ -48,53 +48,64 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
         title: const Text('المصادقة الثنائية (2FA)'),
         centerTitle: true,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Icon(Icons.security, size: 80, color: AppTheme.azureBlue),
-              const SizedBox(height: 24),
-              const Text(
-                'الرجاء إدخال رمز التحقق (OTP) المرسل إلى هاتفك أو بريدك الإلكتروني لإكمال تسجيل الدخول.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
-              ),
-              const SizedBox(height: 32),
-              TextFormField(
-                controller: _codeController,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, letterSpacing: 8, fontWeight: FontWeight.bold),
-                decoration: InputDecoration(
-                  hintText: '000000',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  counterText: "",
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(Icons.security, size: 80, color: AppTheme.azureBlue),
+                        const SizedBox(height: 24),
+                        const Text(
+                          'الرجاء إدخال رمز التحقق (OTP) المرسل إلى هاتفك أو بريدك الإلكتروني لإكمال تسجيل الدخول.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 16),
+                        ),
+                        const SizedBox(height: 32),
+                        TextFormField(
+                          controller: _codeController,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 24, letterSpacing: 8, fontWeight: FontWeight.bold),
+                          decoration: InputDecoration(
+                            hintText: '000000',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            counterText: "",
+                          ),
+                          validator: (val) {
+                            if (val == null || val.length != 6) {
+                              return 'الرجاء إدخال الرمز المكون من 6 أرقام';
+                            }
+                            return InputValidators.validateRequired(val, 'رمز التحقق');
+                          },
+                        ),
+                        const SizedBox(height: 32),
+                        ElevatedButton(
+                          onPressed: _isLoading ? null : _verifyCode,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.azureBlue,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
+                          child: _isLoading 
+                            ? const CircularProgressIndicator(color: Colors.white)
+                            : const Text('تحقق', style: TextStyle(fontSize: 18, color: Colors.white)),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                validator: (val) {
-                  if (val == null || val.length != 6) {
-                    return 'الرجاء إدخال الرمز المكون من 6 أرقام';
-                  }
-                  return InputValidators.validateRequired(val, 'رمز التحقق');
-                },
               ),
-              const SizedBox(height: 32),
-              ElevatedButton(
-                onPressed: _isLoading ? null : _verifyCode,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.azureBlue,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: _isLoading 
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text('تحقق', style: TextStyle(fontSize: 18, color: Colors.white)),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

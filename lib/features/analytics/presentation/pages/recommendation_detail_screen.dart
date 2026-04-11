@@ -9,7 +9,7 @@ class RecommendationDetailScreen extends StatelessWidget {
 
   const RecommendationDetailScreen({
     super.key,
-    this.recommendationData = const {},
+    this.recommendationData = const <String, dynamic>{},
   });
 
   @override

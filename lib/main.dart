@@ -29,6 +29,7 @@ import 'core/providers/ai_alert_provider.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/providers/audit_log_provider.dart';
 import 'core/providers/notification_provider.dart';
+import 'core/widgets/app_lock_overlay.dart';
 import 'core/l10n/app_localizations.dart';
 
 void main() async {
@@ -68,33 +69,45 @@ void main() async {
     AppLogger.logFlutterError(details);
     return Material(
       child: Container(
-        padding: const EdgeInsets.all(16),
         color: AppTheme.pureWhite,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.error_outline,
-              color: AppTheme.softCrimson,
-              size: 60,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: AppTheme.softCrimson,
+                  size: 60,
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'عذراً، حدث خطأ غير متوقع في عرض هذه الصفحة.',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'لقد تم تسجيل المشكلة وسنعمل على حلها بأسرع وقت.',
+                  style: TextStyle(fontSize: 14, color: AppTheme.subtitleColor),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 32),
+                ElevatedButton(
+                  onPressed: () {
+                    // Force restart or go to splash
+                    AppRouter.router.go('/splash');
+                  },
+                  child: const Text('العودة للرئيسية'),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'عذراً، حدث خطأ غير متوقع في عرض هذه الصفحة.',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'لقد تم تسجيل المشكلة وسنعمل على حلها بأسرع وقت.',
-              style: TextStyle(fontSize: 14, color: AppTheme.subtitleColor),
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -235,7 +248,7 @@ class HealthyCareApp extends StatelessWidget {
             themeMode: settings.themeMode,
             routerConfig: AppRouter.router,
             builder: (context, child) {
-              return child!;
+              return AppLockOverlay(child: child!);
             },
             localizationsDelegates: const [
               AppLocalizationsDelegate(),

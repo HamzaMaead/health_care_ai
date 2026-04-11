@@ -460,7 +460,7 @@ class _AddReadingScreenState extends State<AddReadingScreen> {
     );
   }
 
-  void _saveMeasurement(BuildContext context) {
+  Future<void> _saveMeasurement(BuildContext context) async {
     String typeLabel = '';
     String valueCombined = '';
 
@@ -524,40 +524,54 @@ class _AddReadingScreenState extends State<AddReadingScreen> {
           : null,
     );
 
-    if (widget.isEditing) {
-      context.read<MeasurementsProvider>().updateMeasurement(newMeasurement);
-      // Log update activity
-      context.read<AuditLogProvider>().logActivity(
-        action: 'update',
-        title: 'تحديث قياس',
-        details: 'تم تحديث قراءة $typeLabel لـ "${currentProfile.name}".',
-        profileId: currentProfile.id,
-      );
-    } else {
-      context.read<MeasurementsProvider>().addMeasurement(newMeasurement);
-      // Log creation activity
-      context.read<AuditLogProvider>().logActivity(
-        action: 'update',
-        title: 'إضافة قياس جديد',
-        details: 'تمت إضافة قراءة $typeLabel جديدة لـ "${currentProfile.name}".',
-        profileId: currentProfile.id,
-      );
-      // Trigger AI analysis on new measurements
-      try {
-        GeminiAnalyticsService().triggerAnalysis(currentProfile.id);
-      } catch (_) {}
-    }
+    try {
+      if (widget.isEditing) {
+        await context.read<MeasurementsProvider>().updateMeasurement(newMeasurement);
+        // Log update activity
+        if (context.mounted) {
+          context.read<AuditLogProvider>().logActivity(
+            action: 'update',
+            title: 'تحديث قياس',
+            details: 'تم تحديث قراءة $typeLabel لـ "${currentProfile.name}".',
+            profileId: currentProfile.id,
+          );
+        }
+      } else {
+        await context.read<MeasurementsProvider>().addMeasurement(newMeasurement);
+        // Log creation activity
+        if (context.mounted) {
+          context.read<AuditLogProvider>().logActivity(
+            action: 'update',
+            title: 'إضافة قياس جديد',
+            details: 'تمت إضافة قراءة $typeLabel جديدة لـ "${currentProfile.name}".',
+            profileId: currentProfile.id,
+          );
+          // Trigger AI analysis on new measurements
+          try {
+            GeminiAnalyticsService().triggerAnalysis(currentProfile.id);
+          } catch (_) {}
+        }
+      }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.isEditing
-              ? 'تم تحديث القراءة بنجاح'
-              : 'تم إضافة القراءة بنجاح',
-        ),
-      ),
-    );
-    context.pop();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.isEditing
+                  ? 'تم تحديث القراءة بنجاح'
+                  : 'تم إضافة القراءة بنجاح',
+            ),
+          ),
+        );
+        context.pop();
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Widget _buildMeasurementType(
